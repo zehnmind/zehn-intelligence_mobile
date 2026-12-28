@@ -464,7 +464,7 @@ class ZehnIntelligence {
   /// It reads the console's file `assets/zehn-intelligence.json` (format 3:
   /// the test key in debug and profile builds, the production key in release
   /// builds), sends the server's requests through the app's own Dio, opens
-  /// screens like a deep link and draws its own floating button: no
+  /// screens by their path and draws its own floating button: no
   /// [ZehnAiButton], no `openRoute` and no other code of the app's. It never
   /// throws: when the assistant can't start (no file, another app's file, no
   /// key, the Dio not ready) it logs why and the app runs on without it. It

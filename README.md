@@ -111,8 +111,9 @@ write.
 - **Sends the assistant's requests through your Dio.** Your interceptors add the sign-in header
   and refresh tokens as they always do. A request that changes something (any method but `GET`)
   is sent only after the user taps **Confirm** on the card the assistant shows for it.
-- **Opens your screens** the way a deep link does: your router gets the path (`/venues/a1`), with
-  no code of yours and no dependency on your router package.
+- **Opens your screens** by their path (`/venues/a1`), with no code of yours and no dependency on
+  your router package. With go_router the screen is pushed over the open one, so the user can go
+  back, and a tab inside a shell is switched to; another router gets the path as a deep link.
 - **Notices a sign-out by itself**, from the requests your Dio makes: when the signed-in user
   changes, the chat and its history are emptied. You don't call anything on sign-out.
 - **Looks like your app.** The chat's colours, font, corner radii and welcome words come from the

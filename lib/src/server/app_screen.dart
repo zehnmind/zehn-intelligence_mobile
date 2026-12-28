@@ -98,7 +98,7 @@ class ZiOpenScreen {
     _listen(router.routerDelegate, router.routeInformationProvider);
     if (_routerChanged) {
       _routerChanged = false;
-      _routerPath = _locationOf(router);
+      _routerPath = locationOf(router);
     }
     return _routerPath;
   }
@@ -107,7 +107,7 @@ class ZiOpenScreen {
   /// change (the provider's value from then on), worked out the way the
   /// Router does: the provider is told only after the frame, and tells no
   /// one. A router that reports nothing: the provider's own value.
-  static String? _locationOf(Router<Object?> router) {
+  static String? locationOf(Router<Object?> router) {
     RouteInformation? information;
     try {
       final shown = router.routerDelegate.currentConfiguration;
