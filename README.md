@@ -15,7 +15,7 @@ card and form format is in [docs/DYNAMIC_CARDS.md](docs/DYNAMIC_CARDS.md).
 
 ## Requirements
 
-- Flutter 3.35 or newer, Dart 3.9 or newer; Android and iOS.
+- Flutter 3.44 or newer (Dart 3.12 or newer); Android and iOS.
 - Your app talks to its API with [Dio](https://pub.dev/packages/dio). The assistant's requests go
   through that Dio, with your base URL, your sign-in header and your token refresh.
 - Your app's screens can be opened by path, as a deep link opens them (go_router, auto_route,
