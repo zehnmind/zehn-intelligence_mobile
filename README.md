@@ -132,7 +132,7 @@ console; it checks again at the next app start.
 ## The user and the language
 
 **Language.** The chat speaks the language your app is shown in (your `MaterialApp`'s locale);
-an app that never chose one gets the phone's. To set it yourself:
+an app that never chose one gets the phone's. To set it yourself, before or after `start`:
 
 ```dart
 ZehnIntelligence.setLanguage('uz'); // 'uz', 'ru' or 'en'
@@ -141,7 +141,7 @@ ZehnIntelligence.setLanguage('uz'); // 'uz', 'ru' or 'en'
 **The user (optional).** By default each install talks to the assistant anonymously. To keep a
 user's conversations across devices, your backend asks the Zehn server for a user token
 (`POST /v1/user-tokens` with its server key; the key never goes in the app) and your app passes
-it on:
+it on, before or after `start`:
 
 ```dart
 ZehnIntelligence.setUser(token, onTokenExpired: () => myBackend.zehnToken());
