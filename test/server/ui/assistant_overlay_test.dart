@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:zehn_intelligence/src/server/app_navigator.dart';
 import 'package:zehn_intelligence/src/server/app_route.dart';
 import 'package:zehn_intelligence/src/server/auth/file_store.dart';
 import 'package:zehn_intelligence/src/server/chat/chat_settings.dart';
@@ -83,8 +84,73 @@ void main() {
     );
     await tester.pump();
     expect(ZiAssistantOverlay.isInstalled, isTrue);
-    expect(ZiAssistantOverlay.rootNavigator(), same(tester.state<NavigatorState>(find.byType(Navigator).first)));
+    expect(ZiAppNavigator.root(), same(tester.state<NavigatorState>(find.byType(Navigator).first)));
     expect(find.byType(ZiLauncherButton), findsOneWidget);
+  });
+
+  group('a tool with a navigator of its own around the app (a network inspector)', () {
+    /// The tool's navigator is less deep than the app's; until [ready], the
+    /// app's screens are behind a splash and only the tool's is there.
+    Widget Function(BuildContext, Widget?) around(ValueNotifier<bool> ready) =>
+        (_, child) => Stack(
+          children: [
+            ValueListenableBuilder(
+              valueListenable: ready,
+              builder: (_, up, splash) => up ? SizedBox.expand(child: SizedBox.expand(child: child)) : splash!,
+              child: const Text('splash'),
+            ),
+            Offstage(
+              child: HeroControllerScope.none(
+                child: Navigator(onGenerateRoute: (_) => MaterialPageRoute<void>(builder: (_) => const Text('the log'))),
+              ),
+            ),
+          ],
+        );
+
+    Future<void> expectOverTheApp(WidgetTester tester, Widget Function(TransitionBuilder) app) async {
+      final ready = ValueNotifier(false);
+      addTearDown(ready.dispose);
+      await startRuntime(tester, button: {'show_on': 'only', 'paths': ['/home']});
+      await showOver(tester, app(around(ready)));
+      expect(ZiAssistantOverlay.isInstalled, isFalse, reason: 'only the tool has a navigator yet');
+      ready.value = true;
+      await tester.pump();
+      await tester.pump();
+      await tester.pump();
+      final screen = tester.element(find.text('the app'));
+      expect(ZiAppNavigator.root(), same(Navigator.of(screen, rootNavigator: true)));
+      // Hit-testable: not in the tool's hidden panel.
+      expect(find.byType(ZiLauncherButton).hitTestable(), findsOneWidget);
+    }
+
+    testWidgets('an app with a router', (tester) async {
+      final router = GoRouter(
+        initialLocation: '/home',
+        routes: [GoRoute(path: '/home', builder: (_, _) => const Text('the app'))],
+      );
+      addTearDown(router.dispose);
+      await expectOverTheApp(tester, (builder) => MaterialApp.router(routerConfig: router, builder: builder));
+    });
+
+    testWidgets('an app with named routes', (tester) async {
+      await expectOverTheApp(
+        tester,
+        (builder) => MaterialApp(initialRoute: '/home', routes: {'/home': (_) => const Text('the app')}, builder: builder),
+      );
+    });
+
+    testWidgets('an app with a navigator key', (tester) async {
+      final key = GlobalKey<NavigatorState>();
+      await expectOverTheApp(
+        tester,
+        (builder) => MaterialApp(
+          navigatorKey: key,
+          initialRoute: '/home',
+          routes: {'/home': (_) => const Text('the app')},
+          builder: builder,
+        ),
+      );
+    });
   });
 
   testWidgets('the button hides while nothing is published, and opens the chat', (tester) async {

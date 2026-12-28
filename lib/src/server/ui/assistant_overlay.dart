@@ -1,10 +1,10 @@
 import 'dart:async';
-import 'dart:collection';
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/material.dart';
 
+import '../app_navigator.dart';
 import '../app_screen.dart';
 import '../runtime.dart';
 import 'launcher_button.dart';
@@ -37,7 +37,7 @@ abstract final class ZiAssistantOverlay {
 
   static void _look(Duration _) {
     if (!_looking) return;
-    final navigator = rootNavigator();
+    final navigator = ZiAppNavigator.root();
     final overlay = navigator?.overlay;
     if (navigator == null || overlay == null) {
       // Not yet: at the next frame the app draws (no frame is asked for).
@@ -48,20 +48,6 @@ abstract final class ZiAssistantOverlay {
     final screen = _screen = ZiOpenScreen(navigator)..start();
     final entry = _entry = OverlayEntry(builder: (_) => ZiFloatingAssistant(screen: screen));
     overlay.insert(entry);
-  }
-
-  /// The app's root navigator: the first [NavigatorState] from the root
-  /// element, breadth first, so a nested navigator (deeper) never wins.
-  static NavigatorState? rootNavigator() {
-    final root = WidgetsBinding.instance.rootElement;
-    if (root == null) return null;
-    final queue = Queue<Element>()..add(root);
-    while (queue.isNotEmpty) {
-      final element = queue.removeFirst();
-      if (element is StatefulElement && element.state is NavigatorState) return element.state as NavigatorState;
-      element.visitChildren(queue.add);
-    }
-    return null;
   }
 
   /// The button left the tree: if its overlay went away (the app built a new
