@@ -89,6 +89,7 @@ Future<void> main() async {
       expect(edit.text, '''
 import 'package:flutter/material.dart';
 $sdk
+import 'package:dio/dio.dart';
 
 Future<void> main() async {
   await ZehnIntelligence.start(dio: () => getIt<Dio>());
@@ -172,6 +173,15 @@ void main() {
     test('ignores runApp in a comment and stops at a shared line', () {
       expect(addStart('// runApp(App());\n', null).problem, 'no runApp( here');
       expect(addStart('void main() async { runApp(App()); }\n', null).problem, contains('shares its line'));
+    });
+
+    test('a line that names Dio brings its import, once', () {
+      const source = "import 'package:flutter/material.dart';\n\nvoid main() async {\n  runApp(const App());\n}\n";
+      final added = addStart(source, 'sl<Dio>()').text;
+      expect(added, contains("$sdk\nimport 'package:dio/dio.dart';\n"));
+      const has = "import 'package:dio/dio.dart';\n$source";
+      expect('package:dio/dio.dart'.allMatches(addStart(has, 'sl<Dio>()').text), hasLength(1));
+      expect(addStart(source, 'di<DioProvider>().createDio()').text, isNot(contains('package:dio')));
     });
 
     test('comes out again, and the import with it', () {

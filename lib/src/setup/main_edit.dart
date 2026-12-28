@@ -38,6 +38,10 @@ bool callsRunApp(String source) => _runApp.hasMatch(maskDart(source));
 /// Whether [source] already starts the SDK.
 bool startsSdk(String source) => _started.hasMatch(maskDart(source));
 
+/// What a line that names the type needs: `sl<Dio>()`.
+const dioImport = 'package:dio/dio.dart';
+final _dioType = RegExp(r'\bDio\b');
+
 /// [source] with the start line before its first `runApp(`.
 MainEdit addStart(String source, String? dioExpression) =>
     addLine(source, startLine(dioExpression));
@@ -45,7 +49,8 @@ MainEdit addStart(String source, String? dioExpression) =>
 /// [source] with [line] (one statement) before the statement that holds
 /// `runApp(`: the one on line [atLine] (1-based) when that line still holds
 /// it, else the first. [imports] (whole `import '…';` lines) are added when
-/// the file lacks them, with the SDK's own always.
+/// the file lacks them, with the SDK's own always, and dio's when the line
+/// names `Dio`.
 MainEdit addLine(
   String source,
   String line, {
@@ -58,6 +63,7 @@ MainEdit addLine(
   if (run == null) return MainEdit(source, problem: 'no runApp( here');
   final uris = [
     sdkImport,
+    if (_dioType.hasMatch(maskDart(line))) dioImport,
     for (final import in imports)
       ?RegExp('''^\\s*import\\s+['"]([^'"]+)['"]''').firstMatch(import)?.group(1),
   ];
@@ -194,12 +200,17 @@ String removeStart(String source) {
   return source.substring(0, from) + source.substring(to);
 }
 
-/// [source] without the SDK's import once nothing in it uses the SDK.
+/// [source] without the SDK's import, and the dio import written with it, once
+/// nothing in it uses them.
 String removeUnusedImport(String source) {
-  final line = RegExp("^import\\s+['\"]${RegExp.escape(sdkImport)}['\"]\\s*;[ \\t]*\\n", multiLine: true);
+  String import(String uri) => "import\\s+['\"]${RegExp.escape(uri)}['\"]\\s*;[ \\t]*\\n";
+  final line = RegExp('^${import(sdkImport)}(${import(dioImport)})?', multiLine: true);
   final found = line.firstMatch(source);
   if (found == null) return source;
   final rest = maskDart(source.substring(0, found.start) + source.substring(found.end));
   if (RegExp(r'\b(ZehnIntelligence|ZehnAiButton|Zi[A-Z]\w*)\b').hasMatch(rest)) return source;
-  return source.substring(0, found.start) + source.substring(found.end);
+  // dio's, right after the SDK's as the command writes it, stays when used.
+  final dio = found.group(1);
+  final used = RegExp(r'\b(Dio\w*|\w*Options|Interceptor\w*|Response|FormData|Headers|CancelToken)\b').hasMatch(rest);
+  return source.substring(0, found.start) + (used ? dio ?? '' : '') + source.substring(found.end);
 }
