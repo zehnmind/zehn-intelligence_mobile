@@ -126,14 +126,14 @@ class ZehnIntelligence {
   /// expired. Without one, the assistant uses an anonymous token per install.
   static void setUser(dynamic token, {FutureOr<dynamic> Function()? onTokenExpired}) {
     var first = true;
-    ZiRuntime.instance?.setUserToken(() async {
+    unawaited(ZiRuntime.instance?.setUserToken(() async {
       if (first) {
         first = false;
         if (token is String && token.isNotEmpty) return token;
       }
       final next = await onTokenExpired?.call();
       return next is String && next.isNotEmpty ? next : null;
-    });
+    }));
   }
 
   /// Informs the assistant that the user has signed out.
