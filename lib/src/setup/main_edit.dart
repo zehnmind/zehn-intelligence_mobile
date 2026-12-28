@@ -61,14 +61,15 @@ MainEdit addLine(
   if (_started.hasMatch(masked)) return MainEdit(source);
   final run = _runAppAt(masked, atLine) ?? _runApp.firstMatch(masked);
   if (run == null) return MainEdit(source, problem: 'no runApp( here');
-  final uris = [
-    sdkImport,
-    if (_dioType.hasMatch(maskDart(line))) dioImport,
+  final needed = <_Import>[
+    (uri: sdkImport, name: 'ZehnIntelligence'),
+    if (_dioType.hasMatch(maskDart(line))) (uri: dioImport, name: 'Dio'),
     for (final import in imports)
-      ?RegExp('''^\\s*import\\s+['"]([^'"]+)['"]''').firstMatch(import)?.group(1),
+      if (RegExp('''^\\s*import\\s+['"]([^'"]+)['"]''').firstMatch(import)?.group(1) case final uri?)
+        (uri: uri, name: null),
   ];
 
-  final arrow = _arrowMain(source, masked, run.start, line, uris);
+  final arrow = _arrowMain(source, masked, run.start, line, needed);
   if (arrow != null) return arrow;
 
   final body = enclosingFunction(masked, run.start);
@@ -108,13 +109,16 @@ MainEdit addLine(
     }
     notes.add('main() is async now: the line awaits the SDK');
   }
-  return MainEdit(_withImports(text, uris), notes: notes);
+  return MainEdit(_withImports(text, needed), notes: notes);
 }
 
-String _withImports(String source, List<String> uris) {
+/// A library the line needs, and what it needs from it, when known.
+typedef _Import = ({String uri, String? name});
+
+String _withImports(String source, List<_Import> needed) {
   var text = source;
-  for (final uri in uris) {
-    text = withImport(text, uri);
+  for (final (:uri, :name) in needed) {
+    text = withImport(text, uri, name: name);
   }
   return text;
 }
@@ -142,7 +146,7 @@ MainEdit? _arrowMain(
   String masked,
   int runAt,
   String line,
-  List<String> uris,
+  List<_Import> needed,
 ) {
   final header = RegExp(r'^([ \t]*)(?:(?:Future<void>|void)\s+)?main\s*\(([^)]*)\)\s*(?:async\s*)?=>\s*',
           multiLine: true)
@@ -172,7 +176,7 @@ MainEdit? _arrowMain(
     ..write('$indent}');
   final text = source.substring(0, header.start) + body.toString() + source.substring(end + 1);
   return MainEdit(
-    _withImports(text, uris),
+    _withImports(text, needed),
     notes: ['main() => runApp(...) became a body with the line'],
   );
 }
@@ -203,14 +207,21 @@ String removeStart(String source) {
 /// [source] without the SDK's import, and the dio import written with it, once
 /// nothing in it uses them.
 String removeUnusedImport(String source) {
-  String import(String uri) => "import\\s+['\"]${RegExp.escape(uri)}['\"]\\s*;[ \\t]*\\n";
-  final line = RegExp('^${import(sdkImport)}(${import(dioImport)})?', multiLine: true);
+  String import(String uri, String name) =>
+      "import\\s+['\"]${RegExp.escape(uri)}['\"](?:\\s+show\\s+$name)?\\s*;[ \\t]*\\n";
+  final line = RegExp(
+    '^${import(sdkImport, 'ZehnIntelligence')}(${import(dioImport, 'Dio')})?',
+    multiLine: true,
+  );
   final found = line.firstMatch(source);
   if (found == null) return source;
   final rest = maskDart(source.substring(0, found.start) + source.substring(found.end));
   if (RegExp(r'\b(ZehnIntelligence|ZehnAiButton|Zi[A-Z]\w*)\b').hasMatch(rest)) return source;
   // dio's, right after the SDK's as the command writes it, stays when used.
   final dio = found.group(1);
-  final used = RegExp(r'\b(Dio\w*|\w*Options|Interceptor\w*|Response|FormData|Headers|CancelToken)\b').hasMatch(rest);
+  final names = dio != null && RegExp(r'\bshow\b').hasMatch(dio)
+      ? r'\bDio\b'
+      : r'\b(Dio\w*|\w*Options|Interceptor\w*|Response|FormData|Headers|CancelToken)\b';
+  final used = RegExp(names).hasMatch(rest);
   return source.substring(0, found.start) + (used ? dio ?? '' : '') + source.substring(found.end);
 }

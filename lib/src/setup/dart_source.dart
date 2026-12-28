@@ -262,13 +262,21 @@ int lineOf(String text, int offset) =>
     '\n'.allMatches(text.substring(0, offset)).length + 1;
 
 /// [source] with `import '<uri>';` after its last import (or before its first
-/// declaration), unchanged when the URI is imported already.
-String withImport(String source, String uri) {
+/// declaration), unchanged when one of its imports brings [name] in already:
+/// not one in a comment, not one with a prefix (`as dio`), not one whose
+/// `show` or `hide` leaves [name] out. Beside such an import only [name] is
+/// added (`show Dio`): the app keeps the library's other names out. With no
+/// [name], any import of [uri] without a prefix will do.
+String withImport(String source, String uri, {String? name}) {
   final masked = maskDart(source);
-  if (RegExp("import\\s+['\"]${RegExp.escape(uri)}['\"]").hasMatch(source)) {
-    return source;
+  final ofUri = RegExp("^import\\s+['\"]${RegExp.escape(uri)}['\"]");
+  var beside = false;
+  for (final m in RegExp(r'\bimport\b[^;]*;').allMatches(masked)) {
+    if (!ofUri.hasMatch(source.substring(m.start, m.end))) continue;
+    if (_bringsIn(m[0]!, name)) return source;
+    beside = true;
   }
-  final line = "import '$uri';";
+  final line = "import '$uri'${beside && name != null ? ' show $name' : ''};";
   final imports = RegExp(r'^(import|export)\b[^;]*;', multiLine: true)
       .allMatches(masked)
       .toList();
@@ -287,4 +295,14 @@ String withImport(String source, String uri) {
   final first = RegExp(r'\S').firstMatch(masked);
   final at = first == null ? source.length : lineStartOf(source, first.start);
   return '${source.substring(0, at)}$line\n\n${source.substring(at)}';
+}
+
+/// Whether [import], a whole masked directive, lets the file write [name]
+/// (anything, when null) as it is.
+bool _bringsIn(String import, String? name) {
+  if (RegExp(r'\bas\b').hasMatch(import)) return false;
+  if (name == null) return true;
+  return RegExp(r'\b(show|hide)\s+([\w$]+(?:\s*,\s*[\w$]+)*)')
+      .allMatches(import)
+      .every((m) => m[2]!.split(',').any((n) => n.trim() == name) == (m[1] == 'show'));
 }

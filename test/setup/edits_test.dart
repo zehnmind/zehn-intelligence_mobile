@@ -184,6 +184,46 @@ void main() {
       expect(addStart(source, 'di<DioProvider>().createDio()').text, isNot(contains('package:dio')));
     });
 
+    group("an import that doesn't bring Dio in is not taken for one", () {
+      const app = "import 'package:flutter/material.dart';\n\nvoid main() async {\n  runApp(const App());\n}\n";
+      const plain = "import 'package:dio/dio.dart';";
+      const only = "import 'package:dio/dio.dart' show Dio;";
+      String added(String first, [String expression = 'sl<Dio>()']) => addStart('$first\n$app', expression).text;
+
+      test('in a comment or a string', () {
+        for (final first in ['// $plain', '/* $plain */', '/*\n$plain\n*/', "const old = '''\n$plain\n''';"]) {
+          expect(added(first), contains('$sdk\n$plain\n'), reason: first);
+        }
+        expect(added('// $sdk'), contains("import 'package:flutter/material.dart';\n$sdk\n"));
+      });
+
+      test('with a prefix, or with show or hide leaving it out: only Dio is added', () {
+        for (final rest in [' as dio', ' deferred as dio', ' show DioException, Response', ' hide Dio', '\n    as dio']) {
+          expect(added("import 'package:dio/dio.dart'$rest;"), contains('$sdk\n$only\n'), reason: rest);
+        }
+      });
+
+      test('one that does is enough', () {
+        for (final rest in ['', ' show Dio', ' show DioException, Dio', ' hide Response']) {
+          final text = added("import 'package:dio/dio.dart'$rest;");
+          expect('package:dio/dio.dart'.allMatches(text), hasLength(1), reason: rest);
+        }
+        final both = added("$only\nimport 'package:dio/dio.dart' as dio;");
+        expect('package:dio/dio.dart'.allMatches(both), hasLength(2));
+      });
+
+      test('and what was added comes out again', () {
+        for (final first in ['// $plain', "import 'package:dio/dio.dart' as dio;", "import 'package:dio/dio.dart' show DioException;"]) {
+          expect(removeUnusedImport(removeStart(added(first))), '$first\n$app', reason: first);
+        }
+      });
+
+      test('an import the console names is matched by its library alone', () {
+        final edit = addLine('// $plain\n$app', 'await ZehnIntelligence.start(dio: createDio);', imports: [plain]);
+        expect(edit.text, contains('$sdk\n$plain\n'));
+      });
+    });
+
     test('comes out again, and the import with it', () {
       const source = '''
 import 'package:flutter/material.dart';
