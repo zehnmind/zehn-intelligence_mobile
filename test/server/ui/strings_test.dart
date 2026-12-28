@@ -39,5 +39,11 @@ void main() {
       expect(ZiStrings.of('en').error('llm_unavailable', wait: const Duration(seconds: 5)), 'The assistant is not available right now.');
       expect(ZiStrings.of('en').error('nonsense'), 'Something went wrong.');
     });
+
+    test('an AI switched off reads as an assistant that is not available', () {
+      expect(ZiStrings.of('uz').error('ai_disabled'), 'Yordamchi hozir ishlamayapti.');
+      expect(ZiStrings.of('ru').error('ai_disabled'), 'Ассистент сейчас недоступен.');
+      expect(ZiStrings.of('en').error('ai_disabled'), 'The assistant is not available right now.');
+    });
   });
 }

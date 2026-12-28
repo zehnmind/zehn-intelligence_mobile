@@ -32,7 +32,8 @@ class ZiApiException implements Exception {
   });
 
   /// Maps an error answer. A 422 is `invalid_request`, except `form_invalid`, which keeps its `params`; a body that is not
-  /// JSON (a proxy page) is `server_unavailable`; an unknown 5xx is retryable.
+  /// JSON (a proxy page) is `server_unavailable`; an unknown 5xx is retryable, `ai_disabled` (the AI is switched
+  /// off on the server) is not: asking again doesn't switch it on.
   /// [retryAfter] is the answer's `Retry-After`, if it had a usable one.
   factory ZiApiException.fromResponse(int status, Object? body, {Duration? retryAfter}) {
     if (body is! Map) {
@@ -60,7 +61,7 @@ class ZiApiException implements Exception {
       status: status,
       params: params is Map ? params.cast<String, Object?>() : const {},
       message: message is String ? message : '',
-      retryable: retryable is bool ? retryable : status >= 500,
+      retryable: retryable is bool ? retryable : status >= 500 && code != 'ai_disabled',
       retryAfter: retryAfter,
     );
   }

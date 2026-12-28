@@ -66,6 +66,9 @@ class ZiChatCubit extends Cubit<ZiChatState> {
   final Set<String> _confirmed = {};
   final Map<String, Timer> _expiry = {};
 
+  /// When each card shown here expires, kept past its tap: a refused tap leaves the card pending again.
+  final Map<String, DateTime> _expiresAt = {};
+
   /// What the person typed into each form of this chat, by form id. Kept here, not in the
   /// widgets, so it outlives a card scrolled away and the chat closed and opened again.
   final Map<String, ZiFormDraft> _forms = {};
@@ -184,10 +187,17 @@ class ZiChatCubit extends Cubit<ZiChatState> {
       language: event.language,
     );
     _emit(state.copyWith(items: [...state.items, card]));
-    _expiry[event.actionId]?.cancel();
-    _expiry[event.actionId] = Timer(event.expiresIn, () {
-      _expiry.remove(event.actionId);
-      _setStatus(event.actionId, ZiConfirmStatus.expired, onlyPending: true);
+    _expiresAt[event.actionId] = DateTime.now().add(event.expiresIn);
+    _expireOnTime(event.actionId);
+  }
+
+  void _expireOnTime(String actionId) {
+    final at = _expiresAt[actionId];
+    if (at == null) return; // from the history: the server says when it is too late
+    _expiry[actionId]?.cancel();
+    _expiry[actionId] = Timer(at.difference(DateTime.now()), () {
+      _expiry.remove(actionId);
+      _setStatus(actionId, ZiConfirmStatus.expired, onlyPending: true);
     });
   }
 
@@ -421,6 +431,7 @@ class ZiChatCubit extends Cubit<ZiChatState> {
       timer.cancel();
     }
     _expiry.clear();
+    _expiresAt.clear();
     _dropForms();
   }
 
@@ -510,12 +521,14 @@ class ZiChatCubit extends Cubit<ZiChatState> {
     var current = input;
     var stream = _turns.start(current);
     var conversationRetried = false;
+    var paused = false;
     while (true) {
       final calls = <ClientApiRequest>[];
       final end = await _consume(stream, calls);
       if (end == null || generation != _generation || isClosed) return;
       switch (end) {
         case TurnPaused():
+          paused = true;
           final results = await _tools.runAll(calls, expiresIn: end.expiresIn, maxResultBytes: end.maxResultBytes);
           if (generation != _generation || isClosed) return;
           stream = _turns.sendResults(end.turnId, results, deadline: end.deadline);
@@ -540,6 +553,12 @@ class ZiChatCubit extends Cubit<ZiChatState> {
             _setStatus(action, ZiConfirmStatus.expired);
             _emit(state.copyWith(busy: false));
             return;
+          }
+          if (current.isAction && action is String && code == 'ai_disabled' && end.error.status != null && !paused) {
+            // Refused before the turn began: the action still waits on the server, so its card does too.
+            _confirmed.remove(action);
+            _setStatus(action, ZiConfirmStatus.pending);
+            _expireOnTime(action);
           }
           if (!conversationRetried && _conversationErrors.contains(code)) {
             conversationRetried = true;

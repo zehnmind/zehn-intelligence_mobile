@@ -72,7 +72,7 @@ class ZiStrings {
   static String _errorKey(String code) => switch (code) {
     'network_error' || 'stream_interrupted' || 'server_unavailable' => 'e.connection',
     'sdk_too_old' || 'key_revoked' => 'e.update',
-    'app_disabled' || 'llm_unavailable' => 'e.unavailable',
+    'app_disabled' || 'llm_unavailable' || 'ai_disabled' => 'e.unavailable',
     'turn_expired' => 'e.tooLong',
     'speech_not_recognized' => 'e.notHeard',
     'speech_unavailable' => 'e.voiceDown',
