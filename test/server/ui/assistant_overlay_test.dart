@@ -405,6 +405,138 @@ void main() {
     });
   });
 
+  group('how low the button goes', () {
+    const screen = Size(400, 800);
+    const homeIndicator = 34.0;
+
+    Future<void> showOnPhone(WidgetTester tester, Widget app) async {
+      tester.view
+        ..physicalSize = screen
+        ..devicePixelRatio = 1
+        ..padding = const FakeViewPadding(bottom: homeIndicator)
+        ..viewPadding = const FakeViewPadding(bottom: homeIndicator);
+      addTearDown(tester.view.reset);
+      await startRuntime(tester);
+      await showOver(tester, app);
+    }
+
+    /// The screens change, then the button looks at them and moves.
+    Future<void> settle(WidgetTester tester) async {
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    /// From the bottom of the screen to the button, dragged as low as it goes.
+    Future<double> lowest(WidgetTester tester) async {
+      await settle(tester);
+      await tester.drag(find.byType(ZiLauncherButton), const Offset(0, 1000));
+      await settle(tester);
+      return screen.height - tester.getRect(find.byType(ZiLauncherButton)).bottom;
+    }
+
+    Widget panel(double height) => SizedBox(height: height, child: const Text('the bar'));
+    const margin = ZiFloatingAssistant.margin;
+
+    testWidgets('a screen with no bar: down to the home indicator', (tester) async {
+      await showOnPhone(tester, const MaterialApp(home: Scaffold(body: Text('the app'))));
+      expect(await lowest(tester), homeIndicator + margin);
+    });
+
+    testWidgets("a screen with a bar: above it, by the bar's own height", (tester) async {
+      await showOnPhone(tester, MaterialApp(home: Scaffold(bottomNavigationBar: panel(150))));
+      expect(await lowest(tester), 150 + margin);
+    });
+
+    testWidgets('a screen over the tabs has the room to itself; back on the tabs the button is above them', (tester) async {
+      final root = GlobalKey<NavigatorState>();
+      final router = GoRouter(
+        navigatorKey: root,
+        initialLocation: '/home',
+        routes: [
+          ShellRoute(
+            builder: (_, _, child) => Scaffold(
+              body: child,
+              bottomNavigationBar: NavigationBar(destinations: const [
+                NavigationDestination(icon: Icon(Icons.home), label: 'Home'),
+                NavigationDestination(icon: Icon(Icons.coffee), label: 'Menu'),
+              ]),
+            ),
+            routes: [GoRoute(path: '/home', builder: (_, _) => const Scaffold(body: Text('home')))],
+          ),
+          GoRoute(path: '/loyalty', parentNavigatorKey: root, builder: (_, _) => const Scaffold(body: Text('loyalty'))),
+        ],
+      );
+      addTearDown(router.dispose);
+      await showOnPhone(tester, MaterialApp.router(routerConfig: router));
+      const overTabs = 80 + homeIndicator + margin;
+      expect(await lowest(tester), overTabs);
+
+      unawaited(router.push('/loyalty'));
+      expect(await lowest(tester), homeIndicator + margin);
+      router.pop();
+      await settle(tester);
+      expect(screen.height - tester.getRect(find.byType(ZiLauncherButton)).bottom, overTabs);
+    });
+
+    testWidgets("a bar that comes and goes on the same screen (a cart's total)", (tester) async {
+      final total = ValueNotifier(false);
+      addTearDown(total.dispose);
+      await showOnPhone(
+        tester,
+        MaterialApp(
+          home: ValueListenableBuilder(
+            valueListenable: total,
+            builder: (_, shown, _) => Scaffold(body: const Text('cart'), bottomNavigationBar: shown ? panel(120) : null),
+          ),
+        ),
+      );
+      expect(await lowest(tester), homeIndicator + margin);
+      total.value = true;
+      expect(await lowest(tester), 120 + margin);
+      total.value = false;
+      expect(await lowest(tester), homeIndicator + margin);
+    });
+
+    testWidgets("a tab's own panel stands on the tabs; a hidden tab's doesn't count", (tester) async {
+      final tab = ValueNotifier(0);
+      addTearDown(tab.dispose);
+      await showOnPhone(
+        tester,
+        MaterialApp(
+          home: ValueListenableBuilder(
+            valueListenable: tab,
+            builder: (_, index, _) => Scaffold(
+              body: IndexedStack(
+                index: index,
+                children: [const Text('home'), Scaffold(body: const Text('menu'), bottomNavigationBar: panel(60))],
+              ),
+              bottomNavigationBar: panel(100),
+            ),
+          ),
+        ),
+      );
+      expect(await lowest(tester), 100 + margin);
+      tab.value = 1;
+      expect(await lowest(tester), 160 + margin);
+    });
+
+    testWidgets('a small bar in the middle of the screen is not in the way', (tester) async {
+      await showOnPhone(
+        tester,
+        MaterialApp(
+          home: Scaffold(
+            body: Align(
+              alignment: const Alignment(0, 0.4),
+              child: SizedBox(height: 200, child: Scaffold(bottomNavigationBar: panel(40))),
+            ),
+          ),
+        ),
+      );
+      expect(await lowest(tester), homeIndicator + margin);
+    });
+  });
+
   group('the chat speaks the language the app is shown in', () {
     // The test phone is en_US. The app keeps its own language and hands it to
     // `MaterialApp(locale: …)`, as an app with its own language setting does.

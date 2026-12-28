@@ -104,10 +104,10 @@ write.
 
   When it starts, it logs the track, the platform, the package and the server.
 - **Draws its own button.** A floating button above your app, which the user can drag. It keeps
-  clear of the keyboard and of a bottom navigation bar. Which screens show it is set in the
-  console (every screen, only some, or all but some), by your routes' paths (`/movies/:id`). Until
-  you choose, it is hidden on the screens before sign-in the console found (splash, onboarding,
-  sign-in, codes) and shown everywhere else.
+  clear of the keyboard and of the open screen's bottom bar, if it has one. Which screens show it
+  is set in the console (every screen, only some, or all but some), by your routes' paths
+  (`/movies/:id`). Until you choose, it is hidden on the screens before sign-in the console found
+  (splash, onboarding, sign-in, codes) and shown everywhere else.
 - **Sends the assistant's requests through your Dio.** Your interceptors add the sign-in header
   and refresh tokens as they always do. A request that changes something (any method but `GET`)
   is sent only after the user taps **Confirm** on the card the assistant shows for it.
