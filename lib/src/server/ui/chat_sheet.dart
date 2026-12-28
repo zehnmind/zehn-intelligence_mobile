@@ -104,9 +104,36 @@ class ZiChatSheet extends StatefulWidget {
 
 enum _View { landing, listening, conversation, history }
 
+/// A list at its end stays there when its height changes (the keyboard comes
+/// up, the follow-up chips take room), so the last message isn't covered. One
+/// scrolled up stays where the person reads.
+class _KeepsTheEnd extends ClampingScrollPhysics {
+  const _KeepsTheEnd({super.parent});
+
+  @override
+  _KeepsTheEnd applyTo(ScrollPhysics? ancestor) => _KeepsTheEnd(parent: buildParent(ancestor));
+
+  @override
+  double adjustPositionForNewDimensions({
+    required ScrollMetrics oldPosition,
+    required ScrollMetrics newPosition,
+    required bool isScrolling,
+    required double velocity,
+  }) => oldPosition.viewportDimension != newPosition.viewportDimension && oldPosition.extentAfter < 1
+      ? newPosition.maxScrollExtent
+      : super.adjustPositionForNewDimensions(
+          oldPosition: oldPosition,
+          newPosition: newPosition,
+          isScrolling: isScrolling,
+          velocity: velocity,
+        );
+}
+
 class _ZiChatSheetState extends State<ZiChatSheet> {
   final _text = TextEditingController();
-  final _scroll = ScrollController();
+  // A conversation comes into view at its end: the chat opened again, one from
+  // the history, back from the microphone.
+  late final _scroll = ScrollController(onAttach: (_) => _toEnd());
   final _historyScroll = ScrollController();
   ZiHistoryCubit? _historyCubit;
   bool _showHistory = false;
@@ -396,6 +423,16 @@ class _ZiChatSheetState extends State<ZiChatSheet> {
 
   // ---- layout --------------------------------------------------------------
 
+  /// Scrolls the conversation to its end after this frame. The list guesses
+  /// the height of what it hasn't built, so the end may move on the way there:
+  /// then once more, a few times at most.
+  void _toEnd([int tries = 10]) => WidgetsBinding.instance.addPostFrameCallback((_) {
+    final position = mounted ? _scroll.positions.lastOrNull : null;
+    if (position == null || !position.hasContentDimensions || position.pixels == position.maxScrollExtent) return;
+    position.jumpTo(position.maxScrollExtent);
+    if (tries > 1) _toEnd(tries - 1);
+  });
+
   @override
   Widget build(BuildContext context) {
     final s = _style;
@@ -410,9 +447,7 @@ class _ZiChatSheetState extends State<ZiChatSheet> {
             a.items.lastOrNull != b.items.lastOrNull ||
             !identical(a.voiced, b.voiced) ||
             a.busy != b.busy,
-        listener: (context, _) => WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (_scroll.hasClients) _scroll.jumpTo(_scroll.position.maxScrollExtent);
-        }),
+        listener: (_, _) => _toEnd(),
         builder: (context, state) {
           final view = _view(state);
           // Only the body is lifted: the sheet goes on behind the keyboard,
@@ -666,7 +701,7 @@ class _ZiChatSheetState extends State<ZiChatSheet> {
       Expanded(
         child: ListView(
           controller: _scroll,
-          physics: const ClampingScrollPhysics(),
+          physics: const _KeepsTheEnd(),
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
           children: [
             for (final item in state.items)

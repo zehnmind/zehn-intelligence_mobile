@@ -431,6 +431,95 @@ void main() {
     expect(tester.getRect(find.byType(ZiChatSheet)).bottom, screenHeight);
   });
 
+  group('a conversation comes into view at its end', () {
+    ScrollPosition list(WidgetTester tester) => tester
+        .state<ScrollableState>(find.descendant(of: find.byType(ListView), matching: find.byType(Scrollable)).first)
+        .position;
+
+    /// Answers of uneven heights: the list can't guess where its end is.
+    Future<void> talk(WidgetTester tester) async {
+      for (var i = 1; i <= 12; i++) {
+        turns.script([
+          TurnStarted(conversationId: 'c1', conversationNew: i == 1, turnId: 't$i'),
+          TextDelta(text: List.filled(i.isEven ? 1 : 3 * i, 'A line of answer $i.').join('\n\n'), turnId: 't$i'),
+          TurnDone(outcome: 'answered', turnId: 't$i'),
+        ]);
+        await type(tester, 'question $i');
+      }
+    }
+
+    void expectAtTheEnd(WidgetTester tester) {
+      expect(list(tester).maxScrollExtent, greaterThan(1000));
+      expect(list(tester).pixels, list(tester).maxScrollExtent);
+      expect(find.text('A line of answer 12.').hitTestable(), findsOneWidget);
+    }
+
+    testWidgets('the chat closed and opened again', (tester) async {
+      await open(tester);
+      await talk(tester);
+      Navigator.of(tester.element(find.byType(ZiChatSheet))).pop();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expectAtTheEnd(tester);
+    });
+
+    testWidgets('back from the microphone', (tester) async {
+      await open(tester);
+      await talk(tester);
+      await tester.tap(find.byKey(const ValueKey('zi-mic')));
+      await tester.pumpAndSettle();
+      expect(find.byType(ListView), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('zi-back')));
+      await tester.pumpAndSettle();
+      expectAtTheEnd(tester);
+    });
+
+    /// The keyboard as iOS moves it, over several frames.
+    Future<void> keyboard(WidgetTester tester, {required bool up}) async {
+      addTearDown(tester.view.resetViewInsets);
+      for (var step = 1; step <= 6; step++) {
+        tester.view.viewInsets = FakeViewPadding(bottom: 900 / 6 * (up ? step : 6 - step));
+        await tester.pump(const Duration(milliseconds: 40));
+        expect(tester.takeException(), isNull);
+      }
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('and stays there when the keyboard comes up and goes', (tester) async {
+      await open(tester);
+      await talk(tester);
+      await keyboard(tester, up: true);
+      expectAtTheEnd(tester);
+      await keyboard(tester, up: false);
+      expectAtTheEnd(tester);
+      // All at once, as with reduced motion.
+      tester.view.viewInsets = const FakeViewPadding(bottom: 900);
+      await tester.pumpAndSettle();
+      expectAtTheEnd(tester);
+    });
+
+    testWidgets('scrolled up, the keyboard does not move it', (tester) async {
+      await open(tester);
+      await talk(tester);
+      await tester.drag(find.byType(ListView), const Offset(0, 600));
+      await tester.pumpAndSettle();
+      final at = list(tester).pixels;
+      await keyboard(tester, up: true);
+      expect(list(tester).pixels, at);
+      await keyboard(tester, up: false);
+      expect(list(tester).pixels, at);
+    });
+
+    testWidgets('and stays where the person scrolls it', (tester) async {
+      await open(tester);
+      await talk(tester);
+      await tester.drag(find.byType(ListView), const Offset(0, 600));
+      await tester.pumpAndSettle();
+      expect(list(tester).pixels, lessThan(list(tester).maxScrollExtent - 300));
+    });
+  });
+
   ConfirmEvent reserve({
     String method = 'POST',
     Map<String, Object?>? surface = reserveCard,
@@ -840,7 +929,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('open'));
       await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(nameBox(), 200, scrollable: chatList());
+      await tester.scrollUntilVisible(nameBox(), -200, scrollable: chatList()); // it opens at its end
       expect(tester.widget<EditableText>(nameBox()).controller.text, 'Ali');
     });
 
