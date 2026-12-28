@@ -9,6 +9,7 @@ import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../ui/zehn_integrator.dart' show ZiComponentController;
+import '../../voice/microphone.dart';
 import '../chat/chat_cubit.dart';
 import '../chat/chat_settings.dart';
 import '../chat/chat_state.dart';
@@ -40,6 +41,7 @@ class ZiChatSheet extends StatefulWidget {
     this.openRoute,
     this.title,
     this.recorderFactory,
+    this.microphone,
     this.history,
   });
 
@@ -59,6 +61,10 @@ class ZiChatSheet extends StatefulWidget {
   /// The microphone; the SDK's own recorder when null.
   final ZiVoiceRecorder Function()? recorderFactory;
 
+  /// Whether the chat offers the microphone; null asks the app's Info.plist
+  /// ([microphoneDeclared]).
+  final bool? microphone;
+
   /// The user's past conversations; null shows no history button.
   final ZiHistory? history;
 
@@ -71,6 +77,7 @@ class ZiChatSheet extends StatefulWidget {
     required FutureOr<void> Function(String route)? openRoute,
     String? title,
     ZiVoiceRecorder Function()? recorderFactory,
+    bool? microphone,
     ZiHistory? history,
   }) {
     final style = ZiChatStyle.fromTheme(settings.value.theme);
@@ -92,6 +99,7 @@ class ZiChatSheet extends StatefulWidget {
           openRoute: openRoute,
           title: title,
           recorderFactory: recorderFactory,
+          microphone: microphone,
           history: history,
         ),
       ),
@@ -140,6 +148,7 @@ class _ZiChatSheetState extends State<ZiChatSheet> {
   StreamSubscription<ZiComponentItem>? _opens;
   StreamSubscription<double>? _levels;
   ZiVoiceRecorder? _recorder;
+  late final bool _microphone = widget.microphone ?? microphoneDeclared;
   bool _typing = false;
   bool _listening = false;
   bool _closing = false;
@@ -581,13 +590,15 @@ class _ZiChatSheetState extends State<ZiChatSheet> {
               GestureDetector(
                 key: const ValueKey('zi-orb'),
                 behavior: HitTestBehavior.opaque,
-                onTap: () => unawaited(_startListening()),
+                onTap: _microphone ? () => unawaited(_startListening()) : null,
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
                   IgnorePointer(
                     child: SoapBubble(size: 128, backdrop: s.background, child: const ZiIcon('star_chat', size: 56)),
                   ),
-                  const SizedBox(height: 12),
-                  Text(words.tapToSpeak, style: s.body.copyWith(color: s.muted)),
+                  if (_microphone) ...[
+                    const SizedBox(height: 12),
+                    Text(words.tapToSpeak, style: s.body.copyWith(color: s.muted)),
+                  ],
                 ]),
               ),
               const SizedBox(height: 24),
@@ -987,7 +998,7 @@ class _ZiChatSheetState extends State<ZiChatSheet> {
   Widget _inputBar(ZiChatState state, ZiChatStyle s, ZiStrings words) {
     final hasText = _text.text.trim().isNotEmpty;
     final Widget action;
-    if (hasText) {
+    if (hasText || !_microphone) {
       action = ZiCircleButton(
         key: const ValueKey('zi-send'),
         icon: 'arrow_up',

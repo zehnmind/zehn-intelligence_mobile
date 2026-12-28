@@ -74,7 +74,14 @@ isn't). When it cannot place the line safely, it prints it for you to put in.
        - assets/zehn-intelligence.json
    ```
 
-3. Start the assistant before `runApp`, with the Dio your app already uses:
+3. For voice on iOS, add the microphone's purpose string to `ios/Runner/Info.plist`:
+
+   ```xml
+   <key>NSMicrophoneUsageDescription</key>
+   <string>Hold the microphone button to ask the assistant by voice.</string>
+   ```
+
+4. Start the assistant before `runApp`, with the Dio your app already uses:
 
    ```dart
    import 'package:zehn_intelligence/zehn_intelligence.dart';

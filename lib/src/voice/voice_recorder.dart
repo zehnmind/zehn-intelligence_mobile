@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
 import '../core/log.dart';
+import 'microphone.dart';
 
 /// Records one spoken question as 16 kHz mono WAV — what speech recognisers
 /// want, and small: about 32 KB a second.
@@ -47,6 +48,7 @@ class AgentVoiceRecorder {
   /// Asks for the microphone if needed, then starts recording. False when
   /// permission is refused or the recorder cannot start.
   Future<bool> start() async {
+    if (!microphoneDeclared) return false; // asking would end the app
     try {
       if (!await _recorder.hasPermission()) return false;
 

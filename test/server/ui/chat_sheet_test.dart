@@ -108,7 +108,7 @@ void main() {
 
   tearDown(() => cubit.close());
 
-  Widget sheetLauncher(ValueListenable<ZiChatSettings> settings, Map<String, ComponentBuilder> builders, ZiHistory? history) => Builder(
+  Widget sheetLauncher(ValueListenable<ZiChatSettings> settings, Map<String, ComponentBuilder> builders, ZiHistory? history, {bool? microphone}) => Builder(
     builder: (context) => TextButton(
       onPressed: () => ZiChatSheet.show(
         context,
@@ -118,6 +118,7 @@ void main() {
         builders: builders,
         openRoute: routes.add,
         recorderFactory: () => recorder,
+        microphone: microphone,
         history: history,
       ),
       child: const Text('open'),
@@ -129,11 +130,12 @@ void main() {
     ZiChatSettings settings = voice,
     Map<String, ComponentBuilder> builders = const {},
     ZiHistory? history,
+    bool? microphone,
   }) async {
     phone(tester);
     final notifier = ValueNotifier(settings);
     addTearDown(notifier.dispose);
-    await tester.pumpWidget(MaterialApp(home: Scaffold(body: Center(child: sheetLauncher(notifier, builders, history)))));
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: Center(child: sheetLauncher(notifier, builders, history, microphone: microphone)))));
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
     return notifier;
@@ -367,6 +369,31 @@ void main() {
     await tester.tap(find.text('Type a message'));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('zi-mic')), findsOneWidget);
+  });
+
+  // iOS ends an app that asks for the microphone with no purpose string for it.
+  testWidgets('an app that may not record has no microphone in the chat', (tester) async {
+    turns.script([started, const TextDelta(text: 'Hi!'), done]);
+    await open(tester, microphone: false);
+    expect(find.byKey(const ValueKey('zi-orb')), findsOneWidget);
+    expect(find.text('Tap to speak'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('zi-orb')));
+    await tester.pumpAndSettle();
+    expect(recorder.starts, 0);
+    expect(find.text('Listening…'), findsNothing);
+
+    await tester.tap(find.text('Type a message'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('zi-mic')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('zi-send'))); // nothing is typed yet
+    await tester.pumpAndSettle();
+    expect(turns.starts, isEmpty);
+    await tester.enterText(find.byType(TextField), 'Hello');
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('zi-send')));
+    await tester.pumpAndSettle();
+    expect(find.text('Hi!'), findsOneWidget);
+    expect(find.byKey(const ValueKey('zi-mic')), findsNothing);
   });
 
   testWidgets('the orb listens, and stop sends the recording', (tester) async {
