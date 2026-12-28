@@ -22,8 +22,11 @@ class DioCandidate {
   String toString() => '$expression   ($why, $path:$line)';
 }
 
-final _registerDio = RegExp(
-    r'([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)\s*\.\s*register\w*\s*(?:<\s*Dio\s*>\s*\(|\(\s*\(\s*\)\s*(?:async\s*)?(?:=>\s*|\{\s*return\s+)Dio\s*\()');
+const _dioRegistration =
+    r'register\w*\s*(?:<\s*Dio\s*>\s*\(|\(\s*\(\s*\)\s*(?:async\s*)?(?:=>\s*|\{\s*return\s+)Dio\s*\()';
+final _registerDio = RegExp(r'([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)\s*\.\s*' + _dioRegistration);
+final _cascadedDio = RegExp(r'\.\.\s*' + _dioRegistration);
+final _nameAtEnd = RegExp(r'(?<![\w$.])[A-Za-z_$][\w$]*(?:\s*\.\s*[A-Za-z_$][\w$]*)*\s*$');
 final _getItVariable = RegExp(r'^(?:final|var|late\s+final)\s+(?:GetIt\s+)?([A-Za-z_]\w*)\s*=\s*GetIt\s*\.\s*(?:I|instance)\b',
     multiLine: true);
 final _injectableDio = RegExp(r'@(?:lazySingleton|singleton|injectable|LazySingleton\(\)|Singleton\(\))\s+Dio\s+(?:get\s+)?\w+');
@@ -45,6 +48,11 @@ List<DioCandidate> findDio(Map<String, String> files) {
     getItName ??= _getItVariable.firstMatch(code)?.group(1);
     for (final m in _registerDio.allMatches(code)) {
       found.add(DioCandidate('${m.group(1)}<Dio>()', path, lineOf(code, m.start), 'registered as Dio', 1));
+    }
+    for (final m in _cascadedDio.allMatches(code)) {
+      final locator = _cascadeOn(code, m.start);
+      if (locator == null) continue;
+      found.add(DioCandidate('$locator<Dio>()', path, lineOf(code, m.start), 'registered as Dio', 1));
     }
   });
   masked.forEach((path, code) {
@@ -107,6 +115,24 @@ List<DioCandidate> findDio(Map<String, String> files) {
 /// Only lookups, names and literals: nothing private, no `this`, no context.
 bool _usableInMain(String expression) =>
     !RegExp(r'(\b_\w|\bthis\b|\bcontext\b|\bref\b|\bwidget\b)').hasMatch(expression) && expression.length <= 200;
+
+/// What the cascade with a `..` at [dots] is on: `sl` in `sl..a()..b()`. Null
+/// when that is not a name (a call, say).
+String? _cascadeOn(String code, int dots) {
+  var first = dots;
+  for (var i = dots - 1; i >= 0; i--) {
+    final c = code[i];
+    if (c == ';' || c == '(' || c == '[' || c == '{') break;
+    if (c == ')' || c == ']' || c == '}') {
+      i = matchingOpen(code, i);
+      if (i < 0) return null;
+    } else if (c == '.' && i > 0 && code[i - 1] == '.') {
+      first = --i;
+    }
+  }
+  final before = code.substring(first > 200 ? first - 200 : 0, first);
+  return _nameAtEnd.firstMatch(before)?.group(0)?.replaceAll(RegExp(r'\s+'), '');
+}
 
 String? _classAround(String code, int offset) {
   final braces = openBraces(code, offset);

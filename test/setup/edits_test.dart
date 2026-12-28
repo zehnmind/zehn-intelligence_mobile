@@ -206,6 +206,29 @@ void setup() {
       expect(found.first.rank, 1);
     });
 
+    test('registered in a cascade on get_it', () {
+      final found = findDio({
+        'lib/di.dart': '''
+final GetIt sl = .instance;
+Future<void> setupLocator() async {
+  if (kDebugMode) {
+    logs..clear()..add('x');
+  }
+  sl
+    ..registerLazySingleton<Session>(() => Session()..start())
+    ..registerFactoryParam<A, B, C>((b, c) => A(b, c))
+    ..registerLazySingleton<Dio>(() => _createDio(session: sl<Session>()));
+}
+''',
+      });
+      expect(found.map((c) => c.expression), ['sl<Dio>()']);
+      expect((found.first.rank, found.first.line), (1, 9));
+
+      String? on(String code) => findDio({'lib/di.dart': 'void f() { $code }'}).firstOrNull?.expression;
+      expect(on('GetIt.I..registerSingleton(Api())..registerSingleton<Dio>(Dio());'), 'GetIt.I<Dio>()');
+      expect(on('locator()..registerSingleton<Dio>(Dio());'), isNull);
+    });
+
     test("made by a provider's method, as the app's DI calls it", () {
       final found = findDio({
         'lib/core/network/dio_provider.dart': '''
