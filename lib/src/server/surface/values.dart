@@ -40,7 +40,7 @@ class ZiValues {
   String _interpolate(String s, Object? item) => s.replaceAllMapped(RegExp(r'\{([^{}\s]+)\}'), (m) {
     final inside = m[1]!;
     final bar = inside.indexOf('|');
-    if (bar < 0) return '${lookup(inside, item) ?? ''}';
+    if (bar < 0) return ziText(lookup(inside, item));
     return ziFormat(lookup(inside.substring(0, bar), item), inside.substring(bar + 1), language);
   });
 
@@ -68,7 +68,7 @@ class ZiValues {
     return value;
   }
 
-  String text(Object? value, Object? item) => '${resolve(value, item) ?? ''}';
+  String text(Object? value, Object? item) => ziText(resolve(value, item));
 
   /// False when `visible` resolves to null, false or an empty string.
   bool shown(Map<String, Object?> spec, Object? item) {

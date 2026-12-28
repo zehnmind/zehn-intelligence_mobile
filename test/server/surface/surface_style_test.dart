@@ -180,6 +180,19 @@ void main() {
       expect(tester.widget<Text>(find.text('x')).textAlign, TextAlign.center);
     });
 
+    testWidgets('a span with a sum of fractions shows it without the noise', (tester) async {
+      await pumpSurface(tester, [
+        {
+          'id': 'root', 'component': 'Text',
+          'spans': [
+            {'text': 'Total '},
+            {'text': {'path': '/total'}, 'weight': 700},
+          ],
+        },
+      ], data: {'total': 0.1 + 0.2});
+      expect(tester.widget<RichText>(find.byType(RichText).first).text.toPlainText(), 'Total 0.3');
+    });
+
     testWidgets('spans colour parts of a line, and can differ per language', (tester) async {
       final components = <Map<String, Object?>>[
         {

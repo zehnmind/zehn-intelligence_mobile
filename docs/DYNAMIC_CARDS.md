@@ -316,8 +316,11 @@ accepts one of these forms:
 | `duration` | minutes | 1 soat 30 daqiqa | 1 ч 30 мин | 1 h 30 min |
 
 A time with a zone shows in the phone's local time; one without, as written. A value that
-doesn't parse, and an unknown format, show the raw value. The spaces inside a number and before
-a currency code don't break a line.
+doesn't parse, and an unknown format, show the raw value. `money` has at most two digits after the
+decimal mark (three for a currency counted in thousandths, such as KWD); an amount too small for
+them keeps its own. The noise of adding fractions (0.1 + 0.2 = 0.30000000000000004) is never shown,
+with a format or without one. The spaces inside a number and before a currency code don't break a
+line.
 
 **Localized data is picked automatically.** If a path points at an object whose keys are only
 `uz`/`ru`/`en` (such as `"description": {"uz": "…", "ru": "…", "en": "…"}` from the customer's
