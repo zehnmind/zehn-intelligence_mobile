@@ -427,6 +427,8 @@ void main() {
     final screenHeight = tester.view.physicalSize.height / tester.view.devicePixelRatio;
     final keyboardTop = screenHeight - 900 / tester.view.devicePixelRatio;
     expect(tester.getBottomLeft(find.byType(TextField)).dy, lessThanOrEqualTo(keyboardTop));
+    // The sheet itself goes on behind the keyboard, whose top corners are round.
+    expect(tester.getRect(find.byType(ZiChatSheet)).bottom, screenHeight);
   });
 
   ConfirmEvent reserve({

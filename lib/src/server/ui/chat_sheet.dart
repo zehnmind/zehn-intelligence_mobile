@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -80,21 +81,18 @@ class ZiChatSheet extends StatefulWidget {
       backgroundColor: Colors.transparent,
       barrierColor: style.barrier,
       // Full height: useSafeArea keeps the top below the status bar / notch,
-      // and the body keeps clear of the home indicator. The padding lifts the
-      // whole sheet, composer included, above the keyboard.
-      builder: (sheetContext) => Padding(
-        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(sheetContext).bottom),
-        child: SizedBox.expand(
-          child: ZiChatSheet(
-            cubit: cubit,
-            settings: settings,
-            language: language,
-            builders: builders,
-            openRoute: openRoute,
-            title: title,
-            recorderFactory: recorderFactory,
-            history: history,
-          ),
+      // and the sheet itself keeps its body clear of the home indicator and
+      // the keyboard.
+      builder: (_) => SizedBox.expand(
+        child: ZiChatSheet(
+          cubit: cubit,
+          settings: settings,
+          language: language,
+          builders: builders,
+          openRoute: openRoute,
+          title: title,
+          recorderFactory: recorderFactory,
+          history: history,
         ),
       ),
     );
@@ -417,7 +415,9 @@ class _ZiChatSheetState extends State<ZiChatSheet> {
         }),
         builder: (context, state) {
           final view = _view(state);
-          final keyboard = MediaQuery.viewInsetsOf(context).bottom > 0;
+          // Only the body is lifted: the sheet goes on behind the keyboard,
+          // whose top corners are round (iOS 26).
+          final bottom = math.max(MediaQuery.viewInsetsOf(context).bottom, MediaQuery.paddingOf(context).bottom);
           return DecoratedBox(
             decoration: BoxDecoration(
               color: s.background,
@@ -445,7 +445,7 @@ class _ZiChatSheetState extends State<ZiChatSheet> {
                   const SizedBox(height: 16),
                   Expanded(
                     child: Padding(
-                      padding: EdgeInsets.only(bottom: keyboard ? 0 : MediaQuery.paddingOf(context).bottom),
+                      padding: EdgeInsets.only(bottom: bottom),
                       child: AnimatedSwitcher(
                         duration: const Duration(milliseconds: 250),
                         child: KeyedSubtree(
