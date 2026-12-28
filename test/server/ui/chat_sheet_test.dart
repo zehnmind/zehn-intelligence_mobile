@@ -12,6 +12,7 @@ import 'package:zehn_intelligence/src/server/chat/chat_state.dart';
 import 'package:zehn_intelligence/src/server/chat/history.dart';
 import 'package:zehn_intelligence/src/server/surface/surface_view.dart';
 import 'package:zehn_intelligence/src/server/ui/chat_sheet.dart';
+import 'package:zehn_intelligence/src/server/ui/chrome.dart' show ZiHeaderBar;
 import 'package:zehn_intelligence/src/server/ui/voice.dart';
 import 'package:zehn_intelligence/zehn_intelligence.dart' show ZiComponentController;
 
@@ -164,6 +165,26 @@ void main() {
     expect(find.text('Type a message'), findsOneWidget);
     expect(find.byType(TextField), findsNothing);
   });
+
+  for (final scale in [1.0, 1.3, 1.35]) {
+    testWidgets('the header holds its title and subtitle at a text size of $scale', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await open(tester); // an overflow fails the test
+
+      Rect rect(Finder f) => tester.getRect(f);
+      void fits(String title, String subtitle) {
+        final header = rect(find.byType(ZiHeaderBar));
+        expect(header.height, scale == 1 ? 64 : greaterThan(64));
+        expect(rect(find.text(title)).top, greaterThanOrEqualTo(header.top + 8));
+        expect(rect(find.text(subtitle)).bottom, lessThanOrEqualTo(header.bottom - 8));
+        expect(rect(find.text(title)).bottom, lessThanOrEqualTo(rect(find.text(subtitle)).top));
+      }
+
+      fits('Assistant', 'Powered by zehnmind.ai');
+      expect(rect(find.byType(ZiHeaderBar)).bottom, lessThan(rect(find.text('How can I help you?')).top));
+    });
+  }
 
   testWidgets('chat settings override the welcome text', (tester) async {
     await open(tester, settings: const ZiChatSettings(
