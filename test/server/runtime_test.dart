@@ -218,6 +218,62 @@ void main() {
         expect(await idSentNow(runtime), after);
       });
 
+      for (final told in [true, false]) {
+        test("the next person's token stays when the chat opens, ${told ? 'after clearUser' : 'with no word of the sign-out'}", () async {
+          final runtime = await startWithDio();
+          login = 'token-A';
+          await runtime.setUserToken(() => 'zehn-A');
+          await app.get<Object?>('/orders'); // seen, so the next person is a change
+          await runtime.signOutIdle;
+          final before = runtime.api.installId;
+
+          login = null;
+          if (told) await runtime.clearUser();
+          login = 'token-B';
+          await runtime.setUserToken(() => 'zehn-B');
+          await runtime.checkUser(); // the chat opens
+          expect(await runtime.tokens.token(), 'zehn-B');
+          expect(runtime.api.installId, isNot(before));
+        });
+      }
+
+      test("the next person's token stays when a request of theirs is under way", () async {
+        final runtime = await startWithDio();
+        login = 'token-A';
+        await runtime.setUserToken(() => 'zehn-A');
+        await app.get<Object?>('/orders'); // seen, so the next person is a change
+        await runtime.signOutIdle;
+
+        login = 'token-B';
+        final orders = app.get<Object?>('/orders');
+        final set = runtime.setUserToken(() => 'zehn-B');
+        await Future.wait([orders, set]);
+        await runtime.checkUser();
+        await runtime.signOutIdle;
+        expect(await runtime.tokens.token(), 'zehn-B');
+      });
+
+      test("the last person's token never serves the next one", () async {
+        final runtime = await startWithDio();
+        login = 'token-A';
+        await runtime.setUserToken(() => 'zehn-A');
+
+        login = 'token-B'; // the app passes no token on for them
+        await runtime.checkUser();
+        expect(runtime.tokens, isA<AnonymousTokenSource>());
+      });
+
+      test('clearUser right after the token was set wins', () async {
+        final runtime = await startWithDio();
+        login = 'token-A';
+        final set = runtime.setUserToken(() => 'zehn-A');
+        login = null;
+        await runtime.clearUser();
+        await set;
+        await runtime.checkUser();
+        expect(runtime.tokens, isA<AnonymousTokenSource>());
+      });
+
       test('the check never sends anything to the app\'s server', () async {
         final runtime = await startWithDio();
         login = 'token-A';
@@ -483,7 +539,7 @@ void main() {
 
     test('setUserToken switches to the app token; clearUser resets the chat and goes back', () async {
       final runtime = await create();
-      runtime.setUserToken(() => 'user-1');
+      await runtime.setUserToken(() => 'user-1');
       expect(await runtime.tokens.token(), 'user-1');
       runtime.chat.showError('x');
       await runtime.clearUser();

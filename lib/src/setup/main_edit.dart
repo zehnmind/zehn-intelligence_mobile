@@ -38,6 +38,10 @@ bool callsRunApp(String source) => _runApp.hasMatch(maskDart(source));
 /// Whether [source] already starts the SDK.
 bool startsSdk(String source) => _started.hasMatch(maskDart(source));
 
+/// What a line that names the type needs: `sl<Dio>()`.
+const dioImport = 'package:dio/dio.dart';
+final _dioType = RegExp(r'\bDio\b');
+
 /// [source] with the start line before its first `runApp(`.
 MainEdit addStart(String source, String? dioExpression) =>
     addLine(source, startLine(dioExpression));
@@ -45,7 +49,8 @@ MainEdit addStart(String source, String? dioExpression) =>
 /// [source] with [line] (one statement) before the statement that holds
 /// `runApp(`: the one on line [atLine] (1-based) when that line still holds
 /// it, else the first. [imports] (whole `import '…';` lines) are added when
-/// the file lacks them, with the SDK's own always.
+/// the file lacks them, with the SDK's own always, and dio's when the line
+/// names `Dio`.
 MainEdit addLine(
   String source,
   String line, {
@@ -56,13 +61,15 @@ MainEdit addLine(
   if (_started.hasMatch(masked)) return MainEdit(source);
   final run = _runAppAt(masked, atLine) ?? _runApp.firstMatch(masked);
   if (run == null) return MainEdit(source, problem: 'no runApp( here');
-  final uris = [
-    sdkImport,
+  final needed = <_Import>[
+    (uri: sdkImport, name: 'ZehnIntelligence'),
+    if (_dioType.hasMatch(maskDart(line))) (uri: dioImport, name: 'Dio'),
     for (final import in imports)
-      ?RegExp('''^\\s*import\\s+['"]([^'"]+)['"]''').firstMatch(import)?.group(1),
+      if (RegExp('''^\\s*import\\s+['"]([^'"]+)['"]''').firstMatch(import)?.group(1) case final uri?)
+        (uri: uri, name: null),
   ];
 
-  final arrow = _arrowMain(source, masked, run.start, line, uris);
+  final arrow = _arrowMain(source, masked, run.start, line, needed);
   if (arrow != null) return arrow;
 
   final body = enclosingFunction(masked, run.start);
@@ -102,13 +109,16 @@ MainEdit addLine(
     }
     notes.add('main() is async now: the line awaits the SDK');
   }
-  return MainEdit(_withImports(text, uris), notes: notes);
+  return MainEdit(_withImports(text, needed), notes: notes);
 }
 
-String _withImports(String source, List<String> uris) {
+/// A library the line needs, and what it needs from it, when known.
+typedef _Import = ({String uri, String? name});
+
+String _withImports(String source, List<_Import> needed) {
   var text = source;
-  for (final uri in uris) {
-    text = withImport(text, uri);
+  for (final (:uri, :name) in needed) {
+    text = withImport(text, uri, name: name);
   }
   return text;
 }
@@ -136,7 +146,7 @@ MainEdit? _arrowMain(
   String masked,
   int runAt,
   String line,
-  List<String> uris,
+  List<_Import> needed,
 ) {
   final header = RegExp(r'^([ \t]*)(?:(?:Future<void>|void)\s+)?main\s*\(([^)]*)\)\s*(?:async\s*)?=>\s*',
           multiLine: true)
@@ -166,7 +176,7 @@ MainEdit? _arrowMain(
     ..write('$indent}');
   final text = source.substring(0, header.start) + body.toString() + source.substring(end + 1);
   return MainEdit(
-    _withImports(text, uris),
+    _withImports(text, needed),
     notes: ['main() => runApp(...) became a body with the line'],
   );
 }
@@ -194,12 +204,24 @@ String removeStart(String source) {
   return source.substring(0, from) + source.substring(to);
 }
 
-/// [source] without the SDK's import once nothing in it uses the SDK.
+/// [source] without the SDK's import, and the dio import written with it, once
+/// nothing in it uses them.
 String removeUnusedImport(String source) {
-  final line = RegExp("^import\\s+['\"]${RegExp.escape(sdkImport)}['\"]\\s*;[ \\t]*\\n", multiLine: true);
+  String import(String uri, String name) =>
+      "import\\s+['\"]${RegExp.escape(uri)}['\"](?:\\s+show\\s+$name)?\\s*;[ \\t]*\\n";
+  final line = RegExp(
+    '^${import(sdkImport, 'ZehnIntelligence')}(${import(dioImport, 'Dio')})?',
+    multiLine: true,
+  );
   final found = line.firstMatch(source);
   if (found == null) return source;
   final rest = maskDart(source.substring(0, found.start) + source.substring(found.end));
   if (RegExp(r'\b(ZehnIntelligence|ZehnAiButton|Zi[A-Z]\w*)\b').hasMatch(rest)) return source;
-  return source.substring(0, found.start) + source.substring(found.end);
+  // dio's, right after the SDK's as the command writes it, stays when used.
+  final dio = found.group(1);
+  final names = dio != null && RegExp(r'\bshow\b').hasMatch(dio)
+      ? r'\bDio\b'
+      : r'\b(Dio\w*|\w*Options|Interceptor\w*|Response|FormData|Headers|CancelToken)\b';
+  final used = RegExp(names).hasMatch(rest);
+  return source.substring(0, found.start) + (used ? dio ?? '' : '') + source.substring(found.end);
 }

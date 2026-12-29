@@ -89,6 +89,7 @@ Future<void> main() async {
       expect(edit.text, '''
 import 'package:flutter/material.dart';
 $sdk
+import 'package:dio/dio.dart';
 
 Future<void> main() async {
   await ZehnIntelligence.start(dio: () => getIt<Dio>());
@@ -174,6 +175,55 @@ void main() {
       expect(addStart('void main() async { runApp(App()); }\n', null).problem, contains('shares its line'));
     });
 
+    test('a line that names Dio brings its import, once', () {
+      const source = "import 'package:flutter/material.dart';\n\nvoid main() async {\n  runApp(const App());\n}\n";
+      final added = addStart(source, 'sl<Dio>()').text;
+      expect(added, contains("$sdk\nimport 'package:dio/dio.dart';\n"));
+      const has = "import 'package:dio/dio.dart';\n$source";
+      expect('package:dio/dio.dart'.allMatches(addStart(has, 'sl<Dio>()').text), hasLength(1));
+      expect(addStart(source, 'di<DioProvider>().createDio()').text, isNot(contains('package:dio')));
+    });
+
+    group("an import that doesn't bring Dio in is not taken for one", () {
+      const app = "import 'package:flutter/material.dart';\n\nvoid main() async {\n  runApp(const App());\n}\n";
+      const plain = "import 'package:dio/dio.dart';";
+      const only = "import 'package:dio/dio.dart' show Dio;";
+      String added(String first, [String expression = 'sl<Dio>()']) => addStart('$first\n$app', expression).text;
+
+      test('in a comment or a string', () {
+        for (final first in ['// $plain', '/* $plain */', '/*\n$plain\n*/', "const old = '''\n$plain\n''';"]) {
+          expect(added(first), contains('$sdk\n$plain\n'), reason: first);
+        }
+        expect(added('// $sdk'), contains("import 'package:flutter/material.dart';\n$sdk\n"));
+      });
+
+      test('with a prefix, or with show or hide leaving it out: only Dio is added', () {
+        for (final rest in [' as dio', ' deferred as dio', ' show DioException, Response', ' hide Dio', '\n    as dio']) {
+          expect(added("import 'package:dio/dio.dart'$rest;"), contains('$sdk\n$only\n'), reason: rest);
+        }
+      });
+
+      test('one that does is enough', () {
+        for (final rest in ['', ' show Dio', ' show DioException, Dio', ' hide Response']) {
+          final text = added("import 'package:dio/dio.dart'$rest;");
+          expect('package:dio/dio.dart'.allMatches(text), hasLength(1), reason: rest);
+        }
+        final both = added("$only\nimport 'package:dio/dio.dart' as dio;");
+        expect('package:dio/dio.dart'.allMatches(both), hasLength(2));
+      });
+
+      test('and what was added comes out again', () {
+        for (final first in ['// $plain', "import 'package:dio/dio.dart' as dio;", "import 'package:dio/dio.dart' show DioException;"]) {
+          expect(removeUnusedImport(removeStart(added(first))), '$first\n$app', reason: first);
+        }
+      });
+
+      test('an import the console names is matched by its library alone', () {
+        final edit = addLine('// $plain\n$app', 'await ZehnIntelligence.start(dio: createDio);', imports: [plain]);
+        expect(edit.text, contains('$sdk\n$plain\n'));
+      });
+    });
+
     test('comes out again, and the import with it', () {
       const source = '''
 import 'package:flutter/material.dart';
@@ -204,6 +254,29 @@ void setup() {
       });
       expect(found.first.expression, 'getIt<Dio>()');
       expect(found.first.rank, 1);
+    });
+
+    test('registered in a cascade on get_it', () {
+      final found = findDio({
+        'lib/di.dart': '''
+final GetIt sl = .instance;
+Future<void> setupLocator() async {
+  if (kDebugMode) {
+    logs..clear()..add('x');
+  }
+  sl
+    ..registerLazySingleton<Session>(() => Session()..start())
+    ..registerFactoryParam<A, B, C>((b, c) => A(b, c))
+    ..registerLazySingleton<Dio>(() => _createDio(session: sl<Session>()));
+}
+''',
+      });
+      expect(found.map((c) => c.expression), ['sl<Dio>()']);
+      expect((found.first.rank, found.first.line), (1, 9));
+
+      String? on(String code) => findDio({'lib/di.dart': 'void f() { $code }'}).firstOrNull?.expression;
+      expect(on('GetIt.I..registerSingleton(Api())..registerSingleton<Dio>(Dio());'), 'GetIt.I<Dio>()');
+      expect(on('locator()..registerSingleton<Dio>(Dio());'), isNull);
     });
 
     test("made by a provider's method, as the app's DI calls it", () {

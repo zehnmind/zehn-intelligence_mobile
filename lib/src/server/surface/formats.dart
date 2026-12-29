@@ -18,6 +18,10 @@ const _hoursMinutes = {
   'en': ('h', 'min'),
 };
 
+/// Currencies counted in thousandths (ISO 4217); every other amount is
+/// rounded to hundredths.
+const _thousandths = {'BHD', 'IQD', 'JOD', 'KWD', 'LYD', 'OMR', 'TND'};
+
 final _clock = RegExp(r'^(\d{2}):(\d{2})(:\d{2}(\.\d+)?)?$');
 
 /// [value] drawn as [format] in [language]. A value that doesn't parse,
@@ -39,6 +43,14 @@ String ziFormat(Object? value, String format, String language) {
   };
   return out ?? raw;
 }
+
+/// [value] as text, as it is but for the noise of adding fractions.
+String ziText(Object? value) => '${(value is double ? _denoised(value) : value) ?? ''}';
+
+/// 0.1 + 0.2 is 0.30000000000000004 in a double, which carries fifteen
+/// digits exactly: the ones after them go.
+double _denoised(double n) =>
+    n.isFinite && n != n.truncateToDouble() ? double.parse(n.toStringAsPrecision(15)) : n;
 
 /// With a zone: the phone's local time. Without one: as written.
 String? _when(String raw, String Function(DateTime t) draw) {
@@ -72,9 +84,17 @@ num? _numeric(Object? value) => switch (value) {
   _ => null,
 };
 
-String? _number(Object? value, String lang) {
-  final n = _numeric(value);
+/// Rounded to one of [parts] of the unit (100: cents), when given; an amount
+/// too small for them keeps its own digits, not to read as nothing.
+String? _number(Object? value, String lang, {int? parts}) {
+  var n = _numeric(value);
   if (n == null || !n.isFinite) return null;
+  if (n is double && n != n.truncateToDouble()) {
+    n = _denoised(n);
+    // 2.675 * 100 is 267.49999999999994, and half a cent goes up.
+    final rounded = parts == null ? n : _denoised(n * parts).round() / parts;
+    if (rounded != 0) n = rounded;
+  }
   final whole = n == n.truncate();
   final text = whole ? n.toInt().toString() : n.toString();
   if (text.contains('e')) return null;
@@ -95,7 +115,7 @@ String? _number(Object? value, String lang) {
 }
 
 String? _money(Object? value, String lang, String code) {
-  final n = _number(value, lang);
+  final n = _number(value, lang, parts: _thousandths.contains(code) ? 1000 : 100);
   return n == null || code.isEmpty ? n : '$n$_nb$code';
 }
 

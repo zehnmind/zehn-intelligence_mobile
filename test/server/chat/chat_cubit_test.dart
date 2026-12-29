@@ -372,6 +372,64 @@ void main() {
       });
     }
 
+    group('the AI is switched off', () {
+      const refused = TurnFailed(ZiApiException('ai_disabled', status: 503), turnId: 't1');
+
+      for (final confirm in [true, false]) {
+        test('${confirm ? 'Confirm' : 'Cancel'} refused before the turn leaves the card waiting for a tap', () async {
+          await showCard();
+          turns.script([refused]);
+          await cubit.decide('a1', confirm: confirm);
+          expect(item().status, ZiConfirmStatus.pending);
+          expect(cubit.takeConfirmed('a1'), isFalse);
+          expect(cubit.state.items.last, const ZiErrorItem('ai_disabled'));
+          expect(cubit.state.busy, isFalse);
+          turns.script([done]);
+          await cubit.decide('a1', confirm: true);
+          expect(item().status, ZiConfirmStatus.confirmed);
+          expect(cubit.takeConfirmed('a1'), isTrue);
+        });
+      }
+
+      test('a card waiting again still expires on time', () async {
+        await showCard(const ConfirmEvent(
+          callId: 'c2',
+          actionId: 'a1',
+          tool: 'parking.reserve',
+          method: 'POST',
+          props: {},
+          expiresIn: Duration(milliseconds: 200),
+          turnId: 't1',
+        ));
+        turns.script([refused]);
+        await cubit.decide('a1', confirm: true);
+        expect(item().status, ZiConfirmStatus.pending);
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+        expect(item().status, ZiConfirmStatus.expired);
+      });
+
+      test('once the turn has begun, the card stays answered: its write may be made', () async {
+        await showCard();
+        turns.script([started, failure('ai_disabled')]);
+        await cubit.decide('a1', confirm: true);
+        expect(item().status, ZiConfirmStatus.confirmed);
+        expect(cubit.state.items.last, const ZiErrorItem('ai_disabled'));
+      });
+
+      test('so does one whose write was made when the results are refused', () async {
+        await showCard();
+        turns
+          ..script([
+            started,
+            TurnPaused(callIds: const [], deadline: DateTime.utc(2030), maxResultBytes: 32768, turnId: 't1'),
+          ])
+          ..script([refused]);
+        await cubit.decide('a1', confirm: true);
+        expect(item().status, ZiConfirmStatus.confirmed);
+        expect(cubit.state.items.last, const ZiErrorItem('ai_disabled'));
+      });
+    });
+
     test('reset forgets confirmed actions', () async {
       await showCard();
       turns.script([done]);

@@ -109,10 +109,30 @@ class ZehnIntelligence {
   /// True when the assistant has been started and is ready.
   static bool get isInitialized => ZiRuntime.instance != null || instance != null;
 
-  /// Changes the active language of the assistant.
+  /// What the app said before the assistant was started, for [_use].
+  static String? _earlyLanguage;
+  static FutureOr<String?> Function()? _earlyUser;
+
+  /// Makes [runtime] the assistant, with the language and the user the app
+  /// gave before it was there.
+  static void _use(ZiRuntime runtime) {
+    ZiRuntime.instance = runtime;
+    if (_earlyLanguage case final language?) runtime.language = language;
+    if (_earlyUser case final token?) unawaited(runtime.setUserToken(token));
+    _earlyLanguage = null;
+    _earlyUser = null;
+  }
+
+  /// Changes the active language of the assistant. Before [start] too: the
+  /// assistant then starts in it.
   static void setLanguage(String language) {
     instance?.displayLanguage = language;
-    ZiRuntime.instance?.language = language;
+    final runtime = ZiRuntime.instance;
+    if (runtime == null) {
+      _earlyLanguage = language;
+    } else {
+      runtime.language = language;
+    }
   }
 
   /// Informs the assistant that the user has signed in. A [token] is a Zehn
@@ -124,16 +144,24 @@ class ZehnIntelligence {
   /// A Zehn user token from the app's backend (`POST /v1/user-tokens` with
   /// its server key). [onTokenExpired] gets a new one when the server says it
   /// expired. Without one, the assistant uses an anonymous token per install.
+  /// Before [start] too: the assistant then starts with this user.
   static void setUser(dynamic token, {FutureOr<dynamic> Function()? onTokenExpired}) {
     var first = true;
-    ZiRuntime.instance?.setUserToken(() async {
+    Future<String?> fetch() async {
       if (first) {
         first = false;
         if (token is String && token.isNotEmpty) return token;
       }
       final next = await onTokenExpired?.call();
       return next is String && next.isNotEmpty ? next : null;
-    });
+    }
+
+    final runtime = ZiRuntime.instance;
+    if (runtime == null) {
+      _earlyUser = fetch;
+    } else {
+      unawaited(runtime.setUserToken(fetch));
+    }
   }
 
   /// Informs the assistant that the user has signed out.
@@ -141,6 +169,7 @@ class ZehnIntelligence {
 
   /// Forgets the user's token and conversation.
   static void clearUser() {
+    _earlyUser = null;
     instance?.clearUserData();
     unawaited(ZiRuntime.instance?.clearUser());
   }
@@ -317,7 +346,7 @@ class ZehnIntelligence {
     );
     final package = await PackageInfo.fromPlatform();
     final build = package.buildNumber.isEmpty ? '' : '+${package.buildNumber}';
-    ZiRuntime.instance = await ZiRuntime.create(
+    final runtime = await ZiRuntime.create(
       config: config,
       info: ZiClientInfo(
         appKey: config.appKey,
@@ -337,6 +366,8 @@ class ZehnIntelligence {
       toolArgs: registeredToolArgs,
       builders: registeredComponents,
     );
+    if (userToken != null) _earlyUser = null; // this call's own is the later word
+    _use(runtime);
   }
 
   /// [start] with a Dio: the console's file, the app's Dio, the SDK's own
@@ -351,7 +382,7 @@ class ZehnIntelligence {
       final key = file.keyFor(release: kReleaseMode, platform: platform, runningId: package.packageName);
       final client = await dio();
       final build = package.buildNumber.isEmpty ? '' : '+${package.buildNumber}';
-      ZiRuntime.instance = await ZiRuntime.create(
+      _use(await ZiRuntime.create(
         config: ZiInitConfig(appKey: key, consoleUrl: file.consoleUrl),
         info: ZiClientInfo(
           appKey: key,
@@ -365,7 +396,7 @@ class ZehnIntelligence {
         handlers: registeredTools,
         toolArgs: registeredToolArgs,
         builders: registeredComponents,
-      );
+      ));
       ZiAssistantOverlay.install();
       debugPrint(
         'zehn_intelligence: started on the ${kReleaseMode ? 'production' : 'test'} track, '
@@ -464,7 +495,7 @@ class ZehnIntelligence {
   /// It reads the console's file `assets/zehn-intelligence.json` (format 3:
   /// the test key in debug and profile builds, the production key in release
   /// builds), sends the server's requests through the app's own Dio, opens
-  /// screens like a deep link and draws its own floating button: no
+  /// screens by their path and draws its own floating button: no
   /// [ZehnAiButton], no `openRoute` and no other code of the app's. It never
   /// throws: when the assistant can't start (no file, another app's file, no
   /// key, the Dio not ready) it logs why and the app runs on without it. It
@@ -610,6 +641,7 @@ class ZehnIntelligence {
         channel: configChannel,
       );
     }
+    intelligence.displayLanguage = _earlyLanguage;
     return instance = intelligence;
   }
 

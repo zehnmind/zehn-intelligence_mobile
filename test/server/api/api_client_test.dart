@@ -96,6 +96,12 @@ void main() {
     expect(e.retryable, isTrue);
   });
 
+  test('ai_disabled is a 503 that is not retryable', () async {
+    server.on('POST', '/v1/turns', (req, _) => respondJson(req, 503, {'code': 'ai_disabled', 'message': 'm'}));
+    final e = await failure(api.postJson('/v1/turns', {}));
+    expect((e.code, e.status, e.retryable), ('ai_disabled', 503, false));
+  });
+
   test('non-JSON 502 is server_unavailable', () async {
     server.on('GET', '/v1/suggestions', (req, _) => respondText(req, 502, '<html>Bad gateway</html>'));
     final e = await failure(api.getJson('/v1/suggestions'));
@@ -196,7 +202,7 @@ void main() {
     test('other errors are not reported', () async {
       final told = <String>[];
       api.onUnavailable = (e) => told.add(e.code);
-      for (final (status, code) in [(401, 'user_token_expired'), (409, 'turn_in_progress'), (429, 'quota_exceeded'), (426, 'sdk_too_old'), (500, 'internal_error')]) {
+      for (final (status, code) in [(401, 'user_token_expired'), (409, 'turn_in_progress'), (429, 'quota_exceeded'), (426, 'sdk_too_old'), (500, 'internal_error'), (503, 'ai_disabled')]) {
         server.on('GET', '/v1/config', (req, _) => respondJson(req, status, {'code': code}));
         expect((await failure(api.getJson('/v1/config'))).code, code);
       }

@@ -12,6 +12,7 @@ import 'package:zehn_intelligence/src/server/chat/chat_state.dart';
 import 'package:zehn_intelligence/src/server/chat/history.dart';
 import 'package:zehn_intelligence/src/server/surface/surface_view.dart';
 import 'package:zehn_intelligence/src/server/ui/chat_sheet.dart';
+import 'package:zehn_intelligence/src/server/ui/chrome.dart' show ZiHeaderBar;
 import 'package:zehn_intelligence/src/server/ui/voice.dart';
 import 'package:zehn_intelligence/zehn_intelligence.dart' show ZiComponentController;
 
@@ -108,7 +109,7 @@ void main() {
 
   tearDown(() => cubit.close());
 
-  Widget sheetLauncher(ValueListenable<ZiChatSettings> settings, Map<String, ComponentBuilder> builders, ZiHistory? history) => Builder(
+  Widget sheetLauncher(ValueListenable<ZiChatSettings> settings, Map<String, ComponentBuilder> builders, ZiHistory? history, {bool? microphone}) => Builder(
     builder: (context) => TextButton(
       onPressed: () => ZiChatSheet.show(
         context,
@@ -118,6 +119,7 @@ void main() {
         builders: builders,
         openRoute: routes.add,
         recorderFactory: () => recorder,
+        microphone: microphone,
         history: history,
       ),
       child: const Text('open'),
@@ -129,11 +131,12 @@ void main() {
     ZiChatSettings settings = voice,
     Map<String, ComponentBuilder> builders = const {},
     ZiHistory? history,
+    bool? microphone,
   }) async {
     phone(tester);
     final notifier = ValueNotifier(settings);
     addTearDown(notifier.dispose);
-    await tester.pumpWidget(MaterialApp(home: Scaffold(body: Center(child: sheetLauncher(notifier, builders, history)))));
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: Center(child: sheetLauncher(notifier, builders, history, microphone: microphone)))));
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
     return notifier;
@@ -162,6 +165,26 @@ void main() {
     expect(find.text('Type a message'), findsOneWidget);
     expect(find.byType(TextField), findsNothing);
   });
+
+  for (final scale in [1.0, 1.3, 1.35]) {
+    testWidgets('the header holds its title and subtitle at a text size of $scale', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await open(tester); // an overflow fails the test
+
+      Rect rect(Finder f) => tester.getRect(f);
+      void fits(String title, String subtitle) {
+        final header = rect(find.byType(ZiHeaderBar));
+        expect(header.height, scale == 1 ? 64 : greaterThan(64));
+        expect(rect(find.text(title)).top, greaterThanOrEqualTo(header.top + 8));
+        expect(rect(find.text(subtitle)).bottom, lessThanOrEqualTo(header.bottom - 8));
+        expect(rect(find.text(title)).bottom, lessThanOrEqualTo(rect(find.text(subtitle)).top));
+      }
+
+      fits('Assistant', 'Powered by zehnmind.ai');
+      expect(rect(find.byType(ZiHeaderBar)).bottom, lessThan(rect(find.text('How can I help you?')).top));
+    });
+  }
 
   testWidgets('chat settings override the welcome text', (tester) async {
     await open(tester, settings: const ZiChatSettings(
@@ -369,6 +392,31 @@ void main() {
     expect(find.byKey(const ValueKey('zi-mic')), findsOneWidget);
   });
 
+  // iOS ends an app that asks for the microphone with no purpose string for it.
+  testWidgets('an app that may not record has no microphone in the chat', (tester) async {
+    turns.script([started, const TextDelta(text: 'Hi!'), done]);
+    await open(tester, microphone: false);
+    expect(find.byKey(const ValueKey('zi-orb')), findsOneWidget);
+    expect(find.text('Tap to speak'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('zi-orb')));
+    await tester.pumpAndSettle();
+    expect(recorder.starts, 0);
+    expect(find.text('Listening…'), findsNothing);
+
+    await tester.tap(find.text('Type a message'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('zi-mic')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('zi-send'))); // nothing is typed yet
+    await tester.pumpAndSettle();
+    expect(turns.starts, isEmpty);
+    await tester.enterText(find.byType(TextField), 'Hello');
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('zi-send')));
+    await tester.pumpAndSettle();
+    expect(find.text('Hi!'), findsOneWidget);
+    expect(find.byKey(const ValueKey('zi-mic')), findsNothing);
+  });
+
   testWidgets('the orb listens, and stop sends the recording', (tester) async {
     turns.script([started, done]);
     await open(tester);
@@ -427,6 +475,97 @@ void main() {
     final screenHeight = tester.view.physicalSize.height / tester.view.devicePixelRatio;
     final keyboardTop = screenHeight - 900 / tester.view.devicePixelRatio;
     expect(tester.getBottomLeft(find.byType(TextField)).dy, lessThanOrEqualTo(keyboardTop));
+    // The sheet itself goes on behind the keyboard, whose top corners are round.
+    expect(tester.getRect(find.byType(ZiChatSheet)).bottom, screenHeight);
+  });
+
+  group('a conversation comes into view at its end', () {
+    ScrollPosition list(WidgetTester tester) => tester
+        .state<ScrollableState>(find.descendant(of: find.byType(ListView), matching: find.byType(Scrollable)).first)
+        .position;
+
+    /// Answers of uneven heights: the list can't guess where its end is.
+    Future<void> talk(WidgetTester tester) async {
+      for (var i = 1; i <= 12; i++) {
+        turns.script([
+          TurnStarted(conversationId: 'c1', conversationNew: i == 1, turnId: 't$i'),
+          TextDelta(text: List.filled(i.isEven ? 1 : 3 * i, 'A line of answer $i.').join('\n\n'), turnId: 't$i'),
+          TurnDone(outcome: 'answered', turnId: 't$i'),
+        ]);
+        await type(tester, 'question $i');
+      }
+    }
+
+    void expectAtTheEnd(WidgetTester tester) {
+      expect(list(tester).maxScrollExtent, greaterThan(1000));
+      expect(list(tester).pixels, list(tester).maxScrollExtent);
+      expect(find.text('A line of answer 12.').hitTestable(), findsOneWidget);
+    }
+
+    testWidgets('the chat closed and opened again', (tester) async {
+      await open(tester);
+      await talk(tester);
+      Navigator.of(tester.element(find.byType(ZiChatSheet))).pop();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expectAtTheEnd(tester);
+    });
+
+    testWidgets('back from the microphone', (tester) async {
+      await open(tester);
+      await talk(tester);
+      await tester.tap(find.byKey(const ValueKey('zi-mic')));
+      await tester.pumpAndSettle();
+      expect(find.byType(ListView), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('zi-back')));
+      await tester.pumpAndSettle();
+      expectAtTheEnd(tester);
+    });
+
+    /// The keyboard as iOS moves it, over several frames.
+    Future<void> keyboard(WidgetTester tester, {required bool up}) async {
+      addTearDown(tester.view.resetViewInsets);
+      for (var step = 1; step <= 6; step++) {
+        tester.view.viewInsets = FakeViewPadding(bottom: 900 / 6 * (up ? step : 6 - step));
+        await tester.pump(const Duration(milliseconds: 40));
+        expect(tester.takeException(), isNull);
+      }
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('and stays there when the keyboard comes up and goes', (tester) async {
+      await open(tester);
+      await talk(tester);
+      await keyboard(tester, up: true);
+      expectAtTheEnd(tester);
+      await keyboard(tester, up: false);
+      expectAtTheEnd(tester);
+      // All at once, as with reduced motion.
+      tester.view.viewInsets = const FakeViewPadding(bottom: 900);
+      await tester.pumpAndSettle();
+      expectAtTheEnd(tester);
+    });
+
+    testWidgets('scrolled up, the keyboard does not move it', (tester) async {
+      await open(tester);
+      await talk(tester);
+      await tester.drag(find.byType(ListView), const Offset(0, 600));
+      await tester.pumpAndSettle();
+      final at = list(tester).pixels;
+      await keyboard(tester, up: true);
+      expect(list(tester).pixels, at);
+      await keyboard(tester, up: false);
+      expect(list(tester).pixels, at);
+    });
+
+    testWidgets('and stays where the person scrolls it', (tester) async {
+      await open(tester);
+      await talk(tester);
+      await tester.drag(find.byType(ListView), const Offset(0, 600));
+      await tester.pumpAndSettle();
+      expect(list(tester).pixels, lessThan(list(tester).maxScrollExtent - 300));
+    });
   });
 
   ConfirmEvent reserve({
@@ -838,7 +977,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('open'));
       await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(nameBox(), 200, scrollable: chatList());
+      await tester.scrollUntilVisible(nameBox(), -200, scrollable: chatList()); // it opens at its end
       expect(tester.widget<EditableText>(nameBox()).controller.text, 'Ali');
     });
 

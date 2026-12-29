@@ -99,7 +99,8 @@ class ZiCircleButton extends StatelessWidget {
 }
 
 /// Close or back on the left, a title and a subtitle, and on the landing
-/// the history button on the right.
+/// the history button on the right. 64 high, more when a large text size
+/// needs it.
 class ZiHeaderBar extends StatelessWidget {
   const ZiHeaderBar({
     super.key,
@@ -134,7 +135,7 @@ class ZiHeaderBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-    height: 64,
+    constraints: const BoxConstraints(minHeight: 64),
     padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
     child: Row(children: [
       ZiCircleButton(

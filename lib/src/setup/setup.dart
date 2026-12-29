@@ -565,7 +565,7 @@ class _Setup {
       }
       final text = changes[e.file];
       if (uri == null || text == null) continue;
-      final withIt = withImport(text, uri);
+      final withIt = withImport(text, uri, name: name);
       if (withIt != text) {
         changes[e.file] = withIt;
         out.writeln('  + import \'$uri\'; in ${e.file}');

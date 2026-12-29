@@ -156,6 +156,10 @@ class ZiRuntime {
   final ZiFileStore _store;
   ZiTokenSource _tokens;
 
+  /// The token the app is passing on right now ([setUserToken]), until the
+  /// sign-out watch has seen whose login the app's requests carry.
+  ZiTokenSource? _fresh;
+
   /// The user's past conversations (`/v1/conversations`).
   late final ZiHistory history = ZiHistory(api: api, tokens: () => _tokens);
   String? _language;
@@ -232,7 +236,7 @@ class ZiRuntime {
     // With the app's own Dio, a sign-out (or another person signing in) is
     // noticed from the requests the app makes through it.
     if (client != null) {
-      runtime._signOut = ZiSignOutWatch(dio: client, store: files, onSignOut: runtime.clearUser)..attach();
+      runtime._signOut = ZiSignOutWatch(dio: client, store: files, onSignOut: runtime._personChanged)..attach();
     }
     unawaited(runtime.loadConfig());
     return runtime;
@@ -341,17 +345,31 @@ class ZiRuntime {
   /// language changes, so the next turn is in the new one.
   void readAppLanguage(BuildContext context) => _appLanguage = ziAppLanguageOf(context);
 
-  /// A Zehn user token from the app's backend; null goes back to no token
-  /// (the user is known by the install id).
-  void setUserToken(FutureOr<String?> Function()? fetch) {
-    _tokens = fetch != null ? CallbackTokenSource(fetch) : const AnonymousTokenSource();
+  /// A Zehn user token from the app's backend, in use at once. Whoever just
+  /// signed in may be new to the sign-out watch, so it looks now, while the
+  /// token is known to be theirs: noticed later, at the chat's opening, the
+  /// change would take the token with it. Never throws.
+  Future<void> setUserToken(FutureOr<String?> Function() fetch) async {
+    final source = _tokens = _fresh = CallbackTokenSource(fetch);
+    await checkUser();
+    await _signOut?.idle; // a request of the app's may have shown them first
+    if (identical(_fresh, source)) _fresh = null;
   }
 
   /// Sign-out: forget the conversation and the user's token, and become a
   /// new install, so the next person on the phone doesn't see the history.
-  Future<void> clearUser() async {
+  Future<void> clearUser() {
+    _fresh = null;
+    return _forgetUser(const AnonymousTokenSource());
+  }
+
+  /// The sign-out watch saw another person, or nobody: as [clearUser], but a
+  /// token the app is just passing on is the new person's, and stays.
+  Future<void> _personChanged() => _forgetUser(_fresh ?? const AnonymousTokenSource());
+
+  Future<void> _forgetUser(ZiTokenSource next) async {
     chat.reset();
-    setUserToken(null);
+    _tokens = next;
     api.installId = await renewInstallId(_store);
   }
 

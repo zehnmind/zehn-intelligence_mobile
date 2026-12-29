@@ -8,6 +8,7 @@ import 'fields/toggle_field.dart';
 import 'form_check.dart';
 import 'form_draft.dart';
 import 'form_words.dart';
+import 'formats.dart';
 import 'surface.dart';
 import 'values.dart';
 
@@ -320,7 +321,7 @@ class _Builder {
               for (final span in spans)
                 if (span is Map)
                   TextSpan(
-                    text: '${span['text'] ?? ''}',
+                    text: ziText(span['text']),
                     style: span['color'] == null && span['weight'] == null
                         ? null
                         : TextStyle(

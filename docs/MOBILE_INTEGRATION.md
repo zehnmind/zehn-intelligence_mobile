@@ -379,6 +379,7 @@ Before the stream starts, an error is a JSON body with an HTTP status. After the
 | `turn_not_found`, `invalid_tool_results` | 404 / 400 | SDK bug: unknown or repeated `call_id` |
 | `payload_too_large` | 413 | The body is too big (`params.max_bytes`) |
 | `llm_unavailable` | 502 or event | "The assistant is not available." Offer "try again" only if `retryable` is true. |
+| `ai_disabled` | 503 or event | The AI is switched off on the server. "The assistant is not available right now", never with "try again". Don't hide the assistant: the history, the config and the suggestions still answer. A confirm card whose tap got the 503 waits for a tap again, until it expires; a form keeps its values. |
 | `speech_not_recognized`, `speech_unavailable` | event | See section 4 |
 | `internal_error` | 500 or event | Generic error, retryable |
 

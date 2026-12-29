@@ -1,12 +1,13 @@
 import 'dart:async';
-import 'dart:collection';
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/material.dart';
 
+import '../app_navigator.dart';
 import '../app_screen.dart';
 import '../runtime.dart';
+import 'bottom_bar.dart';
 import 'launcher_button.dart';
 import 'strings.dart';
 
@@ -37,7 +38,7 @@ abstract final class ZiAssistantOverlay {
 
   static void _look(Duration _) {
     if (!_looking) return;
-    final navigator = rootNavigator();
+    final navigator = ZiAppNavigator.root();
     final overlay = navigator?.overlay;
     if (navigator == null || overlay == null) {
       // Not yet: at the next frame the app draws (no frame is asked for).
@@ -48,20 +49,6 @@ abstract final class ZiAssistantOverlay {
     final screen = _screen = ZiOpenScreen(navigator)..start();
     final entry = _entry = OverlayEntry(builder: (_) => ZiFloatingAssistant(screen: screen));
     overlay.insert(entry);
-  }
-
-  /// The app's root navigator: the first [NavigatorState] from the root
-  /// element, breadth first, so a nested navigator (deeper) never wins.
-  static NavigatorState? rootNavigator() {
-    final root = WidgetsBinding.instance.rootElement;
-    if (root == null) return null;
-    final queue = Queue<Element>()..add(root);
-    while (queue.isNotEmpty) {
-      final element = queue.removeFirst();
-      if (element is StatefulElement && element.state is NavigatorState) return element.state as NavigatorState;
-      element.visitChildren(queue.add);
-    }
-    return null;
   }
 
   /// The button left the tree: if its overlay went away (the app built a new
@@ -91,7 +78,7 @@ abstract final class ZiAssistantOverlay {
 }
 
 /// The floating button: draggable, snapped to the nearest side, above the
-/// keyboard and clear of a bottom navigation bar.
+/// keyboard and clear of the open screen's bottom bar, if it has one.
 class ZiFloatingAssistant extends StatefulWidget {
   const ZiFloatingAssistant({super.key, this.screen});
 
@@ -101,10 +88,6 @@ class ZiFloatingAssistant extends StatefulWidget {
 
   static const size = 56.0;
   static const margin = 16.0;
-
-  /// Room kept free at the bottom for a bottom navigation bar (Material 3's
-  /// `NavigationBar` is 80).
-  static const bottomBar = 80.0;
 
   /// Its first place: the end side, above where an app keeps its own
   /// floating button.
@@ -122,10 +105,35 @@ class _ZiFloatingAssistantState extends State<ZiFloatingAssistant> with WidgetsB
   bool _chatOpen = false;
   Offset? _dragAt;
 
+  /// What the open screen's bottom bar takes ([ziBottomBarHeight]).
+  double _bottomBar = 0;
+  Timer? _nextLook;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _bottomBar = _measureBottomBar();
+    WidgetsBinding.instance.addPostFrameCallback(_afterFrame);
+  }
+
+  double _measureBottomBar() {
+    final overlay = context.findAncestorStateOfType<OverlayState>();
+    return overlay == null ? 0 : ziBottomBarHeight(overlay);
+  }
+
+  /// A bar comes and goes with the screens, and within one (a cart that got
+  /// empty), and nobody tells: it is looked at again shortly after the app
+  /// drew, not at each frame (the button's own bubble draws all the time).
+  void _afterFrame(Duration _) {
+    if (!mounted) return;
+    _nextLook ??= Timer(const Duration(milliseconds: 150), () {
+      _nextLook = null;
+      if (!mounted || _chatOpen) return;
+      final height = _measureBottomBar();
+      if ((height - _bottomBar).abs() > 0.5) setState(() => _bottomBar = height);
+    });
+    WidgetsBinding.instance.addPostFrameCallback(_afterFrame);
   }
 
   /// Back in the foreground: with the button hidden the chat can't open, so
@@ -138,6 +146,7 @@ class _ZiFloatingAssistantState extends State<ZiFloatingAssistant> with WidgetsB
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _nextLook?.cancel();
     ZiAssistantOverlay._left();
     super.dispose();
   }
@@ -173,7 +182,7 @@ class _ZiFloatingAssistantState extends State<ZiFloatingAssistant> with WidgetsB
         final media = MediaQuery.of(context);
         return LayoutBuilder(
           builder: (context, constraints) {
-            final room = _room(media, constraints.biggest);
+            final room = _room(media, constraints.biggest, _bottomBar);
             final place = _place;
             final at =
                 _dragAt ??
@@ -215,12 +224,12 @@ class _ZiFloatingAssistantState extends State<ZiFloatingAssistant> with WidgetsB
   }
 
   /// Where the button's top-left may be: inside the safe area, above the
-  /// keyboard, clear of a bottom navigation bar.
-  static Rect _room(MediaQueryData media, Size area) {
+  /// keyboard, clear of the screen's [bottomBar].
+  static Rect _room(MediaQueryData media, Size area, double bottomBar) {
     const size = ZiFloatingAssistant.size;
     const margin = ZiFloatingAssistant.margin;
     final keyboard = media.viewInsets.bottom;
-    final bottomFree = keyboard > 0 ? keyboard : media.padding.bottom + ZiFloatingAssistant.bottomBar;
+    final bottomFree = keyboard > 0 ? keyboard : math.max(media.padding.bottom, bottomBar);
     final left = media.padding.left + margin;
     final top = media.padding.top + margin;
     final right = math.max(left, area.width - media.padding.right - margin - size);

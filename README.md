@@ -15,7 +15,7 @@ card and form format is in [docs/DYNAMIC_CARDS.md](docs/DYNAMIC_CARDS.md).
 
 ## Requirements
 
-- Flutter 3.35 or newer, Dart 3.9 or newer; Android and iOS.
+- Flutter 3.44 or newer (Dart 3.12 or newer); Android and iOS.
 - Your app talks to its API with [Dio](https://pub.dev/packages/dio). The assistant's requests go
   through that Dio, with your base URL, your sign-in header and your token refresh.
 - Your app's screens can be opened by path, as a deep link opens them (go_router, auto_route,
@@ -74,7 +74,14 @@ isn't). When it cannot place the line safely, it prints it for you to put in.
        - assets/zehn-intelligence.json
    ```
 
-3. Start the assistant before `runApp`, with the Dio your app already uses:
+3. For voice on iOS, add the microphone's purpose string to `ios/Runner/Info.plist`:
+
+   ```xml
+   <key>NSMicrophoneUsageDescription</key>
+   <string>Hold the microphone button to ask the assistant by voice.</string>
+   ```
+
+4. Start the assistant before `runApp`, with the Dio your app already uses:
 
    ```dart
    import 'package:zehn_intelligence/zehn_intelligence.dart';
@@ -104,15 +111,16 @@ write.
 
   When it starts, it logs the track, the platform, the package and the server.
 - **Draws its own button.** A floating button above your app, which the user can drag. It keeps
-  clear of the keyboard and of a bottom navigation bar. Which screens show it is set in the
-  console (every screen, only some, or all but some), by your routes' paths (`/movies/:id`). Until
-  you choose, it is hidden on the screens before sign-in the console found (splash, onboarding,
-  sign-in, codes) and shown everywhere else.
+  clear of the keyboard and of the open screen's bottom bar, if it has one. Which screens show it
+  is set in the console (every screen, only some, or all but some), by your routes' paths
+  (`/movies/:id`). Until you choose, it is hidden on the screens before sign-in the console found
+  (splash, onboarding, sign-in, codes) and shown everywhere else.
 - **Sends the assistant's requests through your Dio.** Your interceptors add the sign-in header
   and refresh tokens as they always do. A request that changes something (any method but `GET`)
   is sent only after the user taps **Confirm** on the card the assistant shows for it.
-- **Opens your screens** the way a deep link does: your router gets the path (`/venues/a1`), with
-  no code of yours and no dependency on your router package.
+- **Opens your screens** by their path (`/venues/a1`), with no code of yours and no dependency on
+  your router package. With go_router the screen is pushed over the open one, so the user can go
+  back, and a tab inside a shell is switched to; another router gets the path as a deep link.
 - **Notices a sign-out by itself**, from the requests your Dio makes: when the signed-in user
   changes, the chat and its history are emptied. You don't call anything on sign-out.
 - **Looks like your app.** The chat's colours, font, corner radii and welcome words come from the
@@ -124,7 +132,7 @@ console; it checks again at the next app start.
 ## The user and the language
 
 **Language.** The chat speaks the language your app is shown in (your `MaterialApp`'s locale);
-an app that never chose one gets the phone's. To set it yourself:
+an app that never chose one gets the phone's. To set it yourself, before or after `start`:
 
 ```dart
 ZehnIntelligence.setLanguage('uz'); // 'uz', 'ru' or 'en'
@@ -133,7 +141,7 @@ ZehnIntelligence.setLanguage('uz'); // 'uz', 'ru' or 'en'
 **The user (optional).** By default each install talks to the assistant anonymously. To keep a
 user's conversations across devices, your backend asks the Zehn server for a user token
 (`POST /v1/user-tokens` with its server key; the key never goes in the app) and your app passes
-it on:
+it on, before or after `start`:
 
 ```dart
 ZehnIntelligence.setUser(token, onTokenExpired: () => myBackend.zehnToken());

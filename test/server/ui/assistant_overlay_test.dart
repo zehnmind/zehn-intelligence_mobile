@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:zehn_intelligence/src/server/app_navigator.dart';
 import 'package:zehn_intelligence/src/server/app_route.dart';
 import 'package:zehn_intelligence/src/server/auth/file_store.dart';
 import 'package:zehn_intelligence/src/server/chat/chat_settings.dart';
@@ -83,8 +84,73 @@ void main() {
     );
     await tester.pump();
     expect(ZiAssistantOverlay.isInstalled, isTrue);
-    expect(ZiAssistantOverlay.rootNavigator(), same(tester.state<NavigatorState>(find.byType(Navigator).first)));
+    expect(ZiAppNavigator.root(), same(tester.state<NavigatorState>(find.byType(Navigator).first)));
     expect(find.byType(ZiLauncherButton), findsOneWidget);
+  });
+
+  group('a tool with a navigator of its own around the app (a network inspector)', () {
+    /// The tool's navigator is less deep than the app's; until [ready], the
+    /// app's screens are behind a splash and only the tool's is there.
+    Widget Function(BuildContext, Widget?) around(ValueNotifier<bool> ready) =>
+        (_, child) => Stack(
+          children: [
+            ValueListenableBuilder(
+              valueListenable: ready,
+              builder: (_, up, splash) => up ? SizedBox.expand(child: SizedBox.expand(child: child)) : splash!,
+              child: const Text('splash'),
+            ),
+            Offstage(
+              child: HeroControllerScope.none(
+                child: Navigator(onGenerateRoute: (_) => MaterialPageRoute<void>(builder: (_) => const Text('the log'))),
+              ),
+            ),
+          ],
+        );
+
+    Future<void> expectOverTheApp(WidgetTester tester, Widget Function(TransitionBuilder) app) async {
+      final ready = ValueNotifier(false);
+      addTearDown(ready.dispose);
+      await startRuntime(tester, button: {'show_on': 'only', 'paths': ['/home']});
+      await showOver(tester, app(around(ready)));
+      expect(ZiAssistantOverlay.isInstalled, isFalse, reason: 'only the tool has a navigator yet');
+      ready.value = true;
+      await tester.pump();
+      await tester.pump();
+      await tester.pump();
+      final screen = tester.element(find.text('the app'));
+      expect(ZiAppNavigator.root(), same(Navigator.of(screen, rootNavigator: true)));
+      // Hit-testable: not in the tool's hidden panel.
+      expect(find.byType(ZiLauncherButton).hitTestable(), findsOneWidget);
+    }
+
+    testWidgets('an app with a router', (tester) async {
+      final router = GoRouter(
+        initialLocation: '/home',
+        routes: [GoRoute(path: '/home', builder: (_, _) => const Text('the app'))],
+      );
+      addTearDown(router.dispose);
+      await expectOverTheApp(tester, (builder) => MaterialApp.router(routerConfig: router, builder: builder));
+    });
+
+    testWidgets('an app with named routes', (tester) async {
+      await expectOverTheApp(
+        tester,
+        (builder) => MaterialApp(initialRoute: '/home', routes: {'/home': (_) => const Text('the app')}, builder: builder),
+      );
+    });
+
+    testWidgets('an app with a navigator key', (tester) async {
+      final key = GlobalKey<NavigatorState>();
+      await expectOverTheApp(
+        tester,
+        (builder) => MaterialApp(
+          navigatorKey: key,
+          initialRoute: '/home',
+          routes: {'/home': (_) => const Text('the app')},
+          builder: builder,
+        ),
+      );
+    });
   });
 
   testWidgets('the button hides while nothing is published, and opens the chat', (tester) async {
@@ -336,6 +402,138 @@ void main() {
       expect(server.requests.where((r) => r.path == '/v1/config'), hasLength(2));
       expect(runtime.hasConfig.value, isTrue);
       expect(buttonShows(), isTrue);
+    });
+  });
+
+  group('how low the button goes', () {
+    const screen = Size(400, 800);
+    const homeIndicator = 34.0;
+
+    Future<void> showOnPhone(WidgetTester tester, Widget app) async {
+      tester.view
+        ..physicalSize = screen
+        ..devicePixelRatio = 1
+        ..padding = const FakeViewPadding(bottom: homeIndicator)
+        ..viewPadding = const FakeViewPadding(bottom: homeIndicator);
+      addTearDown(tester.view.reset);
+      await startRuntime(tester);
+      await showOver(tester, app);
+    }
+
+    /// The screens change, then the button looks at them and moves.
+    Future<void> settle(WidgetTester tester) async {
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    /// From the bottom of the screen to the button, dragged as low as it goes.
+    Future<double> lowest(WidgetTester tester) async {
+      await settle(tester);
+      await tester.drag(find.byType(ZiLauncherButton), const Offset(0, 1000));
+      await settle(tester);
+      return screen.height - tester.getRect(find.byType(ZiLauncherButton)).bottom;
+    }
+
+    Widget panel(double height) => SizedBox(height: height, child: const Text('the bar'));
+    const margin = ZiFloatingAssistant.margin;
+
+    testWidgets('a screen with no bar: down to the home indicator', (tester) async {
+      await showOnPhone(tester, const MaterialApp(home: Scaffold(body: Text('the app'))));
+      expect(await lowest(tester), homeIndicator + margin);
+    });
+
+    testWidgets("a screen with a bar: above it, by the bar's own height", (tester) async {
+      await showOnPhone(tester, MaterialApp(home: Scaffold(bottomNavigationBar: panel(150))));
+      expect(await lowest(tester), 150 + margin);
+    });
+
+    testWidgets('a screen over the tabs has the room to itself; back on the tabs the button is above them', (tester) async {
+      final root = GlobalKey<NavigatorState>();
+      final router = GoRouter(
+        navigatorKey: root,
+        initialLocation: '/home',
+        routes: [
+          ShellRoute(
+            builder: (_, _, child) => Scaffold(
+              body: child,
+              bottomNavigationBar: NavigationBar(destinations: const [
+                NavigationDestination(icon: Icon(Icons.home), label: 'Home'),
+                NavigationDestination(icon: Icon(Icons.coffee), label: 'Menu'),
+              ]),
+            ),
+            routes: [GoRoute(path: '/home', builder: (_, _) => const Scaffold(body: Text('home')))],
+          ),
+          GoRoute(path: '/loyalty', parentNavigatorKey: root, builder: (_, _) => const Scaffold(body: Text('loyalty'))),
+        ],
+      );
+      addTearDown(router.dispose);
+      await showOnPhone(tester, MaterialApp.router(routerConfig: router));
+      const overTabs = 80 + homeIndicator + margin;
+      expect(await lowest(tester), overTabs);
+
+      unawaited(router.push('/loyalty'));
+      expect(await lowest(tester), homeIndicator + margin);
+      router.pop();
+      await settle(tester);
+      expect(screen.height - tester.getRect(find.byType(ZiLauncherButton)).bottom, overTabs);
+    });
+
+    testWidgets("a bar that comes and goes on the same screen (a cart's total)", (tester) async {
+      final total = ValueNotifier(false);
+      addTearDown(total.dispose);
+      await showOnPhone(
+        tester,
+        MaterialApp(
+          home: ValueListenableBuilder(
+            valueListenable: total,
+            builder: (_, shown, _) => Scaffold(body: const Text('cart'), bottomNavigationBar: shown ? panel(120) : null),
+          ),
+        ),
+      );
+      expect(await lowest(tester), homeIndicator + margin);
+      total.value = true;
+      expect(await lowest(tester), 120 + margin);
+      total.value = false;
+      expect(await lowest(tester), homeIndicator + margin);
+    });
+
+    testWidgets("a tab's own panel stands on the tabs; a hidden tab's doesn't count", (tester) async {
+      final tab = ValueNotifier(0);
+      addTearDown(tab.dispose);
+      await showOnPhone(
+        tester,
+        MaterialApp(
+          home: ValueListenableBuilder(
+            valueListenable: tab,
+            builder: (_, index, _) => Scaffold(
+              body: IndexedStack(
+                index: index,
+                children: [const Text('home'), Scaffold(body: const Text('menu'), bottomNavigationBar: panel(60))],
+              ),
+              bottomNavigationBar: panel(100),
+            ),
+          ),
+        ),
+      );
+      expect(await lowest(tester), 100 + margin);
+      tab.value = 1;
+      expect(await lowest(tester), 160 + margin);
+    });
+
+    testWidgets('a small bar in the middle of the screen is not in the way', (tester) async {
+      await showOnPhone(
+        tester,
+        MaterialApp(
+          home: Scaffold(
+            body: Align(
+              alignment: const Alignment(0, 0.4),
+              child: SizedBox(height: 200, child: Scaffold(bottomNavigationBar: panel(40))),
+            ),
+          ),
+        ),
+      );
+      expect(await lowest(tester), homeIndicator + margin);
     });
   });
 

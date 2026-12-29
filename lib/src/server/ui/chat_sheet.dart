@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -8,6 +9,7 @@ import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../ui/zehn_integrator.dart' show ZiComponentController;
+import '../../voice/microphone.dart';
 import '../chat/chat_cubit.dart';
 import '../chat/chat_settings.dart';
 import '../chat/chat_state.dart';
@@ -39,6 +41,7 @@ class ZiChatSheet extends StatefulWidget {
     this.openRoute,
     this.title,
     this.recorderFactory,
+    this.microphone,
     this.history,
   });
 
@@ -58,6 +61,10 @@ class ZiChatSheet extends StatefulWidget {
   /// The microphone; the SDK's own recorder when null.
   final ZiVoiceRecorder Function()? recorderFactory;
 
+  /// Whether the chat offers the microphone; null asks the app's Info.plist
+  /// ([microphoneDeclared]).
+  final bool? microphone;
+
   /// The user's past conversations; null shows no history button.
   final ZiHistory? history;
 
@@ -70,6 +77,7 @@ class ZiChatSheet extends StatefulWidget {
     required FutureOr<void> Function(String route)? openRoute,
     String? title,
     ZiVoiceRecorder Function()? recorderFactory,
+    bool? microphone,
     ZiHistory? history,
   }) {
     final style = ZiChatStyle.fromTheme(settings.value.theme);
@@ -80,21 +88,19 @@ class ZiChatSheet extends StatefulWidget {
       backgroundColor: Colors.transparent,
       barrierColor: style.barrier,
       // Full height: useSafeArea keeps the top below the status bar / notch,
-      // and the body keeps clear of the home indicator. The padding lifts the
-      // whole sheet, composer included, above the keyboard.
-      builder: (sheetContext) => Padding(
-        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(sheetContext).bottom),
-        child: SizedBox.expand(
-          child: ZiChatSheet(
-            cubit: cubit,
-            settings: settings,
-            language: language,
-            builders: builders,
-            openRoute: openRoute,
-            title: title,
-            recorderFactory: recorderFactory,
-            history: history,
-          ),
+      // and the sheet itself keeps its body clear of the home indicator and
+      // the keyboard.
+      builder: (_) => SizedBox.expand(
+        child: ZiChatSheet(
+          cubit: cubit,
+          settings: settings,
+          language: language,
+          builders: builders,
+          openRoute: openRoute,
+          title: title,
+          recorderFactory: recorderFactory,
+          microphone: microphone,
+          history: history,
         ),
       ),
     );
@@ -106,15 +112,43 @@ class ZiChatSheet extends StatefulWidget {
 
 enum _View { landing, listening, conversation, history }
 
+/// A list at its end stays there when its height changes (the keyboard comes
+/// up, the follow-up chips take room), so the last message isn't covered. One
+/// scrolled up stays where the person reads.
+class _KeepsTheEnd extends ClampingScrollPhysics {
+  const _KeepsTheEnd({super.parent});
+
+  @override
+  _KeepsTheEnd applyTo(ScrollPhysics? ancestor) => _KeepsTheEnd(parent: buildParent(ancestor));
+
+  @override
+  double adjustPositionForNewDimensions({
+    required ScrollMetrics oldPosition,
+    required ScrollMetrics newPosition,
+    required bool isScrolling,
+    required double velocity,
+  }) => oldPosition.viewportDimension != newPosition.viewportDimension && oldPosition.extentAfter < 1
+      ? newPosition.maxScrollExtent
+      : super.adjustPositionForNewDimensions(
+          oldPosition: oldPosition,
+          newPosition: newPosition,
+          isScrolling: isScrolling,
+          velocity: velocity,
+        );
+}
+
 class _ZiChatSheetState extends State<ZiChatSheet> {
   final _text = TextEditingController();
-  final _scroll = ScrollController();
+  // A conversation comes into view at its end: the chat opened again, one from
+  // the history, back from the microphone.
+  late final _scroll = ScrollController(onAttach: (_) => _toEnd());
   final _historyScroll = ScrollController();
   ZiHistoryCubit? _historyCubit;
   bool _showHistory = false;
   StreamSubscription<ZiComponentItem>? _opens;
   StreamSubscription<double>? _levels;
   ZiVoiceRecorder? _recorder;
+  late final bool _microphone = widget.microphone ?? microphoneDeclared;
   bool _typing = false;
   bool _listening = false;
   bool _closing = false;
@@ -398,6 +432,16 @@ class _ZiChatSheetState extends State<ZiChatSheet> {
 
   // ---- layout --------------------------------------------------------------
 
+  /// Scrolls the conversation to its end after this frame. The list guesses
+  /// the height of what it hasn't built, so the end may move on the way there:
+  /// then once more, a few times at most.
+  void _toEnd([int tries = 10]) => WidgetsBinding.instance.addPostFrameCallback((_) {
+    final position = mounted ? _scroll.positions.lastOrNull : null;
+    if (position == null || !position.hasContentDimensions || position.pixels == position.maxScrollExtent) return;
+    position.jumpTo(position.maxScrollExtent);
+    if (tries > 1) _toEnd(tries - 1);
+  });
+
   @override
   Widget build(BuildContext context) {
     final s = _style;
@@ -412,12 +456,12 @@ class _ZiChatSheetState extends State<ZiChatSheet> {
             a.items.lastOrNull != b.items.lastOrNull ||
             !identical(a.voiced, b.voiced) ||
             a.busy != b.busy,
-        listener: (context, _) => WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (_scroll.hasClients) _scroll.jumpTo(_scroll.position.maxScrollExtent);
-        }),
+        listener: (_, _) => _toEnd(),
         builder: (context, state) {
           final view = _view(state);
-          final keyboard = MediaQuery.viewInsetsOf(context).bottom > 0;
+          // Only the body is lifted: the sheet goes on behind the keyboard,
+          // whose top corners are round (iOS 26).
+          final bottom = math.max(MediaQuery.viewInsetsOf(context).bottom, MediaQuery.paddingOf(context).bottom);
           return DecoratedBox(
             decoration: BoxDecoration(
               color: s.background,
@@ -445,7 +489,7 @@ class _ZiChatSheetState extends State<ZiChatSheet> {
                   const SizedBox(height: 16),
                   Expanded(
                     child: Padding(
-                      padding: EdgeInsets.only(bottom: keyboard ? 0 : MediaQuery.paddingOf(context).bottom),
+                      padding: EdgeInsets.only(bottom: bottom),
                       child: AnimatedSwitcher(
                         duration: const Duration(milliseconds: 250),
                         child: KeyedSubtree(
@@ -546,13 +590,15 @@ class _ZiChatSheetState extends State<ZiChatSheet> {
               GestureDetector(
                 key: const ValueKey('zi-orb'),
                 behavior: HitTestBehavior.opaque,
-                onTap: () => unawaited(_startListening()),
+                onTap: _microphone ? () => unawaited(_startListening()) : null,
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
                   IgnorePointer(
                     child: SoapBubble(size: 128, backdrop: s.background, child: const ZiIcon('star_chat', size: 56)),
                   ),
-                  const SizedBox(height: 12),
-                  Text(words.tapToSpeak, style: s.body.copyWith(color: s.muted)),
+                  if (_microphone) ...[
+                    const SizedBox(height: 12),
+                    Text(words.tapToSpeak, style: s.body.copyWith(color: s.muted)),
+                  ],
                 ]),
               ),
               const SizedBox(height: 24),
@@ -666,7 +712,7 @@ class _ZiChatSheetState extends State<ZiChatSheet> {
       Expanded(
         child: ListView(
           controller: _scroll,
-          physics: const ClampingScrollPhysics(),
+          physics: const _KeepsTheEnd(),
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
           children: [
             for (final item in state.items)
@@ -952,7 +998,7 @@ class _ZiChatSheetState extends State<ZiChatSheet> {
   Widget _inputBar(ZiChatState state, ZiChatStyle s, ZiStrings words) {
     final hasText = _text.text.trim().isNotEmpty;
     final Widget action;
-    if (hasText) {
+    if (hasText || !_microphone) {
       action = ZiCircleButton(
         key: const ValueKey('zi-send'),
         icon: 'arrow_up',

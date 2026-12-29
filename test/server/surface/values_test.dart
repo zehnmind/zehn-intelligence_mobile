@@ -42,6 +42,14 @@ void main() {
     expect(c.text({'path': 'title'}, {'title': 'Michael'}), 'Michael');
   });
 
+  test('a sum of fractions shows without the noise, and compares as it came', () {
+    const c = ZiValues({'total': 0.1 + 0.2}, 'en');
+    expect(c.text({'path': '/total'}, null), '0.3');
+    expect(c.text(r'Total: ${/total}', null), r'Total: $0.3');
+    expect(c.text('{/total|money:USD}', null), '0.3\u00A0USD');
+    expect(c.resolve({'path': '/total'}, null), 0.1 + 0.2);
+  });
+
   test("a card in the conversation's language picks a language map that still arrives in the app's, then en", () {
     const c = ZiValues({
       'name': {'uz': 'Kino', 'en': 'Cinema'},
